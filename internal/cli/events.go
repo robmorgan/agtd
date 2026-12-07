@@ -86,7 +86,7 @@ func (c *client) runEvents(id string, opts eventsOptions, h *eventHandler) error
 		return err
 	}
 	if !protocol.HasCapability(w.Capabilities, protocol.CapEvents) {
-		return errors.New("this agtd does not record events; upgrade it (`agt daemon upgrade`)")
+		return errors.New("this agtd does not record events; upgrade it (`agt server upgrade`)")
 	}
 	var sessionID *string
 	if id != "" {

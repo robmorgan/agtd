@@ -64,7 +64,7 @@ func fakeDaemon(t *testing.T, reply []byte) *client {
 func TestRefusesDaemonThatHangsUp(t *testing.T) {
 	c := fakeDaemon(t, nil)
 	err := c.ensureCompatible()
-	if err == nil || !strings.Contains(err.Error(), "does not speak agent protocol 1") || !strings.Contains(err.Error(), "agt daemon upgrade") {
+	if err == nil || !strings.Contains(err.Error(), "does not speak agent protocol 1") || !strings.Contains(err.Error(), "agt server upgrade") {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -92,7 +92,7 @@ func TestRefusesDaemonSpeakingAnotherProtocol(t *testing.T) {
 func TestSessionCommandsRefuseIncompatibleDaemon(t *testing.T) {
 	c := fakeDaemon(t, nil)
 	for range 4 {
-		if err := c.prepareDaemon(""); err == nil || !strings.Contains(err.Error(), "agt daemon upgrade") {
+		if err := c.prepareDaemon(""); err == nil || !strings.Contains(err.Error(), "agt server upgrade") {
 			t.Fatalf("got %v", err)
 		}
 	}
@@ -134,7 +134,7 @@ func TestRemoteDaemonIsNeverManagedFromHere(t *testing.T) {
 	c := testClient(t)
 	c.host = &transport.Host{Name: "dev", Address: "127.0.0.1:1", Fingerprint: "SHA256:x"}
 	for _, verb := range []string{"restart", "upgrade"} {
-		if err := c.prepareDaemon(verb); err == nil || !strings.Contains(err.Error(), "only manages the local daemon") {
+		if err := c.prepareDaemon(verb); err == nil || !strings.Contains(err.Error(), "only manages this machine's server") {
 			t.Errorf("%s: %v", verb, err)
 		}
 	}
