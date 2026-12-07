@@ -21,7 +21,7 @@ import (
 )
 
 // Version is the client version, reported by `agt --version` and
-// `agt daemon info`. Builds set it (and agtd's) from one place.
+// `agt server info`. Builds set it (and agtd's) from one place.
 var Version = "0.2.1"
 
 const rootIntro = `A local multi-session coding workflow for daemon-backed agents.
@@ -38,7 +38,7 @@ const rootExamples = `Examples:
   agt new add-health-checks
   agt list
   agt status <name>
-  agt daemon info
+  agt server info
 
 Use ` + "`agt <command> --help`" + ` for command-specific details.`
 
@@ -103,7 +103,7 @@ func (a *app) setup() error {
 
 // connect chooses the daemon for a command and makes sure it is there.
 // sessionArgs may carry a host/ prefix, which is stripped. daemonCommand is
-// the `agt daemon` subcommand, if that is what runs. before runs once the
+// the `agt server` subcommand, if that is what runs. before runs once the
 // target is known but before a daemon is started, so a command can reject
 // bad arguments first.
 func (a *app) connect(sessionArgs []*string, daemonCommand string, before func(*client) error) (*client, error) {

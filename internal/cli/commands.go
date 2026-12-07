@@ -427,17 +427,44 @@ _TIME. Following reconnects by itself and resumes after the last event shown.`}
 		}), "<NAME>", "<NAME>"),
 	))
 
-	cmds = append(cmds, group("daemon", "Inspect or control the local agtd",
-		"Inspect, restart, or upgrade the local daemon process.",
-		"Notes:\n  `restart` keeps running sessions; they live in their own worker processes\n  and reattach to the new daemon.\n  `upgrade` replaces the daemon and hands running sessions over to the new\n  binary without stopping their agents; attached clients reattach.",
-		a.command("info", "Show daemon version, socket, pid, and compatibility", noArgs, func([]string) error {
+	var install serverInstallOptions
+	serverInstall := a.command("install ADDRESS", "Install the agt server on a machine over SSH and pair with it", oneArg, func(args []string) error {
+		return a.serverInstall(args[0], install)
+	})
+	serverInstall.Flags().StringVar(&install.name, "name", "", "The host's name here (default: from the address, or the machine's hostname)")
+	serverInstall.Flags().StringVar(&install.listen, "listen", "", "Address the server listens on for agt (default: its Tailscale address, else it asks)")
+	serverInstall.Flags().StringVar(&install.address, "address", "", "Address this machine dials, when not the one the server listens on")
+	serverInstall.Flags().StringVar(&install.version, "release", "", "Release to install, such as 0.2.1 (default: the latest)")
+	serverInstall.Flags().BoolVarP(&install.yes, "yes", "y", false, "Listen on a non-Tailscale address without asking")
+	serverInstall.Flags().BoolVar(&install.noPair, "no-pair", false, "Only install, and turn on remote access")
+	withValue(serverInstall, "name", "NAME")
+	withValue(serverInstall, "listen", "ADDRESS")
+	withValue(serverInstall, "address", "HOST[:PORT]")
+	withValue(serverInstall, "release", "VERSION")
+	serverInstall.Annotations = map[string]string{"after": `Examples:
+  agt server install ssh://devbox
+  agt server install ssh://me@203.0.113.7 --name devbox --yes
+  agt server install ssh://me@devbox:2222 --listen 100.64.0.5
+
+It logs in with your ssh (its config, keys and agent), runs install.sh there
+as that user (` + installScriptURL + `; it may use sudo), turns on remote
+access with ` + "`agtd remote enable`" + ` and pairs this machine with
+` + "`agtd remote pair`" + `, so ` + "`agt --host NAME`" + ` works at once. Run again to
+upgrade the server: running sessions are handed over live, and remote access
+and the pairing are left as they are.`}
+
+	server := group("server", "Install, inspect or control the agt server (agtd)",
+		"The agt server is agtd, the daemon that owns your sessions. One runs on\nevery machine agents work on: this one, and each host you add.",
+		"Notes:\n  `info`, `stats`, `restart` and `upgrade` act on this machine's server.\n  `restart` keeps running sessions; they live in their own worker processes\n  and reattach to the new server.\n  `upgrade` replaces the server and hands running sessions over to the new\n  binary without stopping their agents; attached clients reattach.\n  `install` sets up the server on another machine over SSH.",
+		annotate(serverInstall, "[OPTIONS] <ADDRESS>", "<ADDRESS>  ssh://[USER@]HOST[:PORT] of the machine"),
+		a.command("info", "Show the server's version, socket, pid, and compatibility", noArgs, func([]string) error {
 			c, err := a.connect(nil, "info", nil)
 			if err != nil {
 				return err
 			}
 			return c.printDaemonStatus()
 		}),
-		a.command("stats", "Show the resource usage of the daemon and each running session", noArgs, func([]string) error {
+		a.command("stats", "Show the resource usage of the server and each running session", noArgs, func([]string) error {
 			c, err := a.connect(nil, "", nil)
 			if err != nil {
 				return err
@@ -447,7 +474,7 @@ _TIME. Following reconnects by itself and resumes after the last event shown.`}
 			}
 			return c.printDaemonStats(os.Stdout)
 		}),
-		a.command("restart", "Restart the daemon", noArgs, func([]string) error {
+		a.command("restart", "Restart the server", noArgs, func([]string) error {
 			c, err := a.connect(nil, "restart", nil)
 			if err != nil {
 				return err
@@ -457,14 +484,17 @@ _TIME. Following reconnects by itself and resumes after the last event shown.`}
 			}
 			return c.printDaemonStatus()
 		}),
-		a.command("upgrade", "Upgrade the daemon and running sessions to the agtd binary", noArgs, func([]string) error {
+		a.command("upgrade", "Upgrade the server and running sessions to the agtd binary", noArgs, func([]string) error {
 			c, err := a.connect(nil, "upgrade", nil)
 			if err != nil {
 				return err
 			}
 			return c.upgradeDaemon()
 		}),
-	))
+	)
+	// `agt daemon` was its name before; it still works, unlisted.
+	server.Aliases = []string{"daemon"}
+	cmds = append(cmds, server)
 
 	var fingerprint, pairCode string
 	hostAdd := a.command("add NAME ADDRESS", "Add a host and pin its daemon key", twoArgs, func(args []string) error {

@@ -494,6 +494,7 @@ One slow session should not unnecessarily stall unrelated sessions.
 * [x] Add QUIC listener to `agtd`
 * [x] Add QUIC client transport (`agt --host`)
 * [x] One-command setup (`agtd remote enable`, detecting a Tailscale address)
+* [x] One-command install from the client (`agt server install ssh://HOST`: install.sh, remote enable and pairing over SSH)
 * [x] Establish TLS identity model (self-signed Ed25519 keys, pinned by fingerprint)
 * [x] Authenticate machines/clients (mutual TLS: authorized client keys, pinned daemon key)
 * [x] Pair machines with a one-time code (`agtd remote pair`, `agt host add --code`: CPace over a pairing ALPN)
@@ -737,7 +738,7 @@ agtd v2
 * [x] Preserve task metadata across restart (`state.db` plus per-session workers; `TestSessionSurvivesDaemonRestart`, `TestDaemonSIGKILLWithLiveSessions`, `TestUpgradeWithLiveSessions`)
 * [x] Investigate live PTY handoff (workers re-exec in place keeping the PTY, socket and agent; ARCHITECTURE.md, "Live Handoff")
 * [x] Prototype FD transfer (exec-inherited descriptors in `internal/worker/handoff.go`; the rejected SCM_RIGHTS design in `internal/worker/fdpass_test.go`)
-* [x] Prototype daemon upgrade (`agtd upgrade` / `agt daemon upgrade` hand running sessions to the new binary)
+* [x] Prototype daemon upgrade (`agtd upgrade` / `agt server upgrade` hand running sessions to the new binary)
 * [x] Ensure clients can reconnect after upgrade (attachments reattach on `SessionRestarting` and when the local daemon goes away)
 * [x] Add crash-recovery tests (`internal/daemon/crash_test.go`, `handoff_failure_test.go`)
 

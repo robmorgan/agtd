@@ -451,7 +451,7 @@ agt status
 agt events
 agt kill
 agt rm
-agt daemon info | restart | upgrade
+agt server install | info | stats | restart | upgrade   (`agt daemon` is its old, hidden alias)
 agt host add | ls | info | rm
 agt hosts
 agt workspace add | ls | rm
@@ -459,6 +459,8 @@ agt remote id
 ```
 
 Do not rename commands merely because implementation internals changed.
+
+In user-facing text (help, docs, messages), the daemon is the **agt server**; the binary stays `agtd`.
 
 The CLI binary is `agt` and the daemon is `agtd`. Do not install or link the CLI's old name, `agent`: Cursor's and Grok's CLIs install an `agent` of their own into `~/.local/bin`.
 
@@ -528,10 +530,10 @@ Done:
 - Session resumption: per-incarnation session UIDs (a reattach never lands on a recreated session), attach ids unique per incarnation, reattach replaces the lost attachment at once, lagging clients are resynced from an exact-boundary snapshot, every output/input buffer is bounded (ARCHITECTURE.md lists them), and lifecycle requests carry tokens so a remote CLI retries them safely after a lost connection.
 - The connection handshake (`Hello`/`Welcome`): version and capability negotiation, host description, and a control stream of tagged requests; stream roles are set by a stream's first frame.
 - Events and attention: workers read bells, OSC 9/777 notifications, idleness and the PTY's foreground process; lifecycle and attention events persist in `state.db` (resumable ids, bounded per session); attach acknowledges; events streams (`SubscribeEvents`) feed `agt events --follow [--notify|--exec]`, locally or remotely; `ls`, `status`, the inbox and the overlay show attention and activity.
-- Live worker handoff: `agtd upgrade` / `agt daemon upgrade` replace the daemon, then each session's worker re-execs into the new binary keeping its pid, agent, PTY, socket and exact terminal state (libghostty snapshot); attachments, local ones included, reattach by themselves. Restart and crash guarantees are documented in ARCHITECTURE.md.
+- Live worker handoff: `agtd upgrade` / `agt server upgrade` replace the daemon, then each session's worker re-execs into the new binary keeping its pid, agent, PTY, socket and exact terminal state (libghostty snapshot); attachments, local ones included, reattach by themselves. Restart and crash guarantees are documented in ARCHITECTURE.md.
 
 - Host health (`agt hosts`), machine capabilities (`agt host info`), and placement hints (`agt --host auto new`).
-- Resource usage: workers and the daemon report their own (`GetSessionStats`/`GetDaemonStats`, `agt status --stats`, `agt daemon stats`), and `agtd bench sessions` measures sessions at scale (BENCHMARKS.md, "Sessions at scale").
+- Resource usage: workers and the daemon report their own (`GetSessionStats`/`GetDaemonStats`, `agt status --stats`, `agt server stats`), and `agtd bench sessions` measures sessions at scale (BENCHMARKS.md, "Sessions at scale").
 
 - Cross-host discovery (`agt ls --all`, `agt events --all`) and global session ids (daemon id + session UID).
 - Program status (OSC 7501) as the sole attention source: libghostty parses the reports, the worker keeps the records (`internal/worker/status.go`) and answers the detection query, the program's word decides activity/attention (blocked/done/error activities and events; progress, app, kind and message in `state.db` v6 and under `CapSessionStatus`), and records survive handoffs. The bell/notification/idle heuristics were removed once Claude Code adopted the protocol: a non-reporting program shows as plainly running, bells/notifications are info-only observability events, and the stall watch (non-reporting foreground command silent for 30m) is the one remaining timing signal.
@@ -539,6 +541,7 @@ Done:
 - `install.sh`: an idempotent install that downloads the latest release (checked against `SHA256SUMS`) or builds from source for macOS, Debian/Ubuntu and Arch (private Go/Zig toolchains when the ones on PATH are too old; a rerun upgrades a running daemon with a live handoff).
 - Releases: a `v*` tag runs `.github/workflows/release.yml` (`scripts/release-build.sh`): Linux amd64/arm64 linked against glibc 2.28 by `zig cc`, a universal macOS binary signed and notarized, each smoke tested, published with `SHA256SUMS`.
 
+- `agt server install ssh://[USER@]HOST[:PORT]` (`internal/cli/server.go`): over the system `ssh` (one ControlMaster connection), runs install.sh on the machine, `agtd remote enable` unless already listening, then `agtd remote pair` under a forced tty (so a failure hangs it up and closes the window) and pairs with the code it prints; a rerun upgrades and keeps the pairing. `agt daemon` became `agt server`, with `daemon` kept as a hidden alias.
 - Audit: pairings, failed pairings, manual authorizations and revocations, and remote connections are host events (empty session id) in `agt events` (`internal/daemon/audit.go`).
 - Local echo: the worker finds the program's input field on its screen (`internal/worker/field.go`, `AttachField`/`Field` under `attach-field`, fixtures from Claude Code, Codex and pi) and `agt attach` draws typing there at once, sending keys as typed (`internal/cli/echo.go`, `[composer]` in config.toml); the design and its next phases are in `docs/designs/smooth-remote-attach.md`. The worker answers the program's default colour queries (OSC 10/11) with the client terminal's colours (`terminal-colors`, `internal/worker/colors.go`), since Codex waits only 250 ms for them.
 - Screen frames (`attach-frames`, `internal/worker/frames.go`, `internal/screen`): a remote attachment gets the screen as acknowledged row frames instead of the raw output (`[attach] mode`), so nothing is dropped or resynced, scrolled rows land in the terminal's own scrollback, and the echo composes over live frames; `agt bench echo --mode` compares frames with raw over a link, `agtd bench sessions --attach-mode` under a flood.
