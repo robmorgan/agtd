@@ -659,8 +659,11 @@ func TestSSHAgentRelayKeepsProgramBindingsBehindTheHop(t *testing.T) {
 // unlockingAgent relays connections to OpenSSH's agent at sock, and unlocks
 // it with passphrase once it has refused a session binding, before passing
 // that answer on: the unlock lands after the hop's binding was tried and
-// before the request that follows it.
-func unlockingAgent(t *testing.T, sock string, passphrase []byte) string {
+// before the request that follows it. unlocked reports whether it did: an
+// agent that takes a session binding while locked (measured: OpenSSH 10.5
+// on macOS answers it with success) is never unlocked, and the case cannot
+// be staged.
+func unlockingAgent(t *testing.T, sock string, passphrase []byte) (path string, unlocked *atomic.Bool) {
 	t.Helper()
 	dir, err := os.MkdirTemp("/tmp", "agunl-")
 	if err != nil {
@@ -673,6 +676,7 @@ func unlockingAgent(t *testing.T, sock string, passphrase []byte) string {
 	}
 	t.Cleanup(func() { l.Close() })
 	var unlock sync.Once
+	unlocked = new(atomic.Bool)
 	go func() {
 		for {
 			conn, err := l.Accept()
@@ -698,7 +702,7 @@ func unlockingAgent(t *testing.T, sock string, passphrase []byte) string {
 					if name, ok := sshagent.ExtensionName(msg); ok && name == sshagent.ExtSessionBind && sshagent.Type(reply) != sshagent.MsgSuccess {
 						unlock.Do(func() {
 							if c, err := net.Dial("unix", sock); err == nil {
-								agent.NewClient(c).Unlock(passphrase)
+								unlocked.Store(agent.NewClient(c).Unlock(passphrase) == nil)
 								c.Close()
 							}
 						})
@@ -710,7 +714,7 @@ func unlockingAgent(t *testing.T, sock string, passphrase []byte) string {
 			}()
 		}
 	}()
-	return l.Addr().String()
+	return l.Addr().String(), unlocked
 }
 
 // An agent unlocked between the hop's binding and the request after it
@@ -721,7 +725,7 @@ func TestSSHAgentUnlockAfterTheHopsBinding(t *testing.T) {
 	passphrase := []byte("passphrase")
 	// locked is a locked OpenSSH agent behind unlockingAgent, holding only
 	// the key limited to dest.example when onlyLimited is set.
-	locked := func(t *testing.T, onlyLimited bool) string {
+	locked := func(t *testing.T, onlyLimited bool) (string, *atomic.Bool) {
 		a := startOpenSSHAgent(t)
 		control, err := net.Dial("unix", a.sock)
 		if err != nil {
@@ -739,12 +743,21 @@ func TestSSHAgentUnlockAfterTheHopsBinding(t *testing.T) {
 		}
 		return unlockingAgent(t, a.sock, passphrase)
 	}
+	// staged skips the case when the agent took the hop's binding while
+	// locked, so nothing unlocked it.
+	staged := func(t *testing.T, unlocked *atomic.Bool) {
+		t.Helper()
+		if !unlocked.Load() {
+			t.Skip("this ssh-agent takes a session binding while locked: no unlock falls between the binding and the request")
+		}
+	}
 	hop, err := newHopSigner()
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Run("a program's listing", func(t *testing.T) {
-		r := newAgentRelay(t.Context(), locked(t, false), sshagent.NewKeys(nil), hop)
+		sock, unlocked := locked(t, false)
+		r := newAgentRelay(t.Context(), sock, sshagent.NewKeys(nil), hop)
 		lc := &localAgentConn{id: 1, reqs: make(chan []byte, 1), done: make(chan struct{})}
 		t.Cleanup(func() {
 			r.cancel()
@@ -756,6 +769,7 @@ func TestSSHAgentUnlockAfterTheHopsBinding(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		staged(t, unlocked)
 		ids, err := sshagent.ParseIdentities(reply)
 		if err != nil {
 			t.Fatal(err)
@@ -769,9 +783,12 @@ func TestSSHAgentUnlockAfterTheHopsBinding(t *testing.T) {
 		}
 	})
 	t.Run("the check before a forwarder opens", func(t *testing.T) {
-		r := newAgentRelay(t.Context(), locked(t, true), sshagent.NewKeys(nil), hop)
+		sock, unlocked := locked(t, true)
+		r := newAgentRelay(t.Context(), sock, sshagent.NewKeys(nil), hop)
 		defer r.cancel()
-		if r.lends() {
+		lends := r.lends()
+		staged(t, unlocked)
+		if lends {
 			t.Fatal("lent an agent whose only key is limited to another host, as it was unlocked")
 		}
 	})

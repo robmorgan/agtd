@@ -21,6 +21,9 @@ env:
   # The same toolchains as release.yml and mise.toml.
   GO_VERSION: "1.26.x"
   ZIG_VERSION: "0.17.0"
+  # A runner's UDP buffer limit is below what quic-go asks for, and its
+  # warning about that lands in output the end-to-end tests compare.
+  QUIC_GO_DISABLE_RECEIVE_BUFFER_WARNING: "true"
 
 jobs:
   test:
