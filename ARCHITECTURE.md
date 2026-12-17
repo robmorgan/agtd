@@ -1594,7 +1594,9 @@ A session's global identifier is its daemon's id and its UID (`protocol.GlobalSe
 daemon's id is the fingerprint of its key (`remote/daemon.key`, created at startup if missing),
 which is also what remote clients pin, so a host has one id however clients name it. The UID
 changes with every incarnation of a name. `host/name` stays the address people type; the global id
-is what scripts can keep (`agt ls --json`, `agt status`).
+is what scripts can keep (`agt ls --json`, `agt status`). `agt status --json` is the same object as
+a line of `agt ls --json` with the session's details, git state and (with `--stats`) resource usage
+added; both are built in the CLI from the protocol's records, so neither needs a capability.
 
 `agt --host auto new` is a placement hint, not a scheduler: among hosts that are online, have the
 agent and (with `--workspace`) the workspace, it picks the fewest running sessions per CPU.

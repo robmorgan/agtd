@@ -95,7 +95,8 @@ func (a *app) listAllSessions(asJSON bool) error {
 	return nil
 }
 
-// sessionJSON is one line of `agt list --json`.
+// sessionJSON is one line of `agt list --json`, and the start of
+// `agt status --json`.
 type sessionJSON struct {
 	Host      string     `json:"host"`
 	Address   string     `json:"address"`
@@ -117,38 +118,43 @@ type sessionJSON struct {
 	ExitedAt  *time.Time `json:"exited_at,omitempty"`
 }
 
+// newSessionJSON is s as `agt list --json` and `agt status --json` show it.
+func newSessionJSON(s hostSession) sessionJSON {
+	host := s.host
+	if host == "" {
+		host = localHostName
+	}
+	v := sessionJSON{
+		Host: host, Address: s.address(), GlobalID: s.globalID(),
+		Name: s.rec.SessionID, UID: s.rec.UID, Agent: s.rec.Agent,
+		Status: string(s.rec.Status), Activity: string(s.rec.Activity),
+		Attention: string(s.rec.Attention), Cwd: s.rec.Cwd,
+		CreatedAt: s.rec.CreatedAt, ExitedAt: s.rec.ExitedAt,
+	}
+	if s.rec.AttentionSummary != nil && s.rec.Attention.Rank() > 0 {
+		v.Summary = *s.rec.AttentionSummary
+	}
+	if s.rec.StatusApp != nil {
+		v.StatusApp = *s.rec.StatusApp
+	}
+	if s.rec.StatusKind != nil {
+		v.Kind = *s.rec.StatusKind
+	}
+	if s.rec.StatusMsg != nil {
+		v.Msg = *s.rec.StatusMsg
+	}
+	v.Progress = s.rec.StatusProgress
+	if s.rec.Workspace != nil {
+		v.Workspace = *s.rec.Workspace
+	}
+	return v
+}
+
 // writeSessionsJSON writes one JSON object per session, for scripts.
 func writeSessionsJSON(w io.Writer, sessions []hostSession) error {
 	enc := json.NewEncoder(w)
 	for _, s := range sessions {
-		host := s.host
-		if host == "" {
-			host = localHostName
-		}
-		v := sessionJSON{
-			Host: host, Address: s.address(), GlobalID: s.globalID(),
-			Name: s.rec.SessionID, UID: s.rec.UID, Agent: s.rec.Agent,
-			Status: string(s.rec.Status), Activity: string(s.rec.Activity),
-			Attention: string(s.rec.Attention), Cwd: s.rec.Cwd,
-			CreatedAt: s.rec.CreatedAt, ExitedAt: s.rec.ExitedAt,
-		}
-		if s.rec.AttentionSummary != nil && s.rec.Attention.Rank() > 0 {
-			v.Summary = *s.rec.AttentionSummary
-		}
-		if s.rec.StatusApp != nil {
-			v.StatusApp = *s.rec.StatusApp
-		}
-		if s.rec.StatusKind != nil {
-			v.Kind = *s.rec.StatusKind
-		}
-		if s.rec.StatusMsg != nil {
-			v.Msg = *s.rec.StatusMsg
-		}
-		v.Progress = s.rec.StatusProgress
-		if s.rec.Workspace != nil {
-			v.Workspace = *s.rec.Workspace
-		}
-		if err := enc.Encode(v); err != nil {
+		if err := enc.Encode(newSessionJSON(s)); err != nil {
 			return err
 		}
 	}
