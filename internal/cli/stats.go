@@ -70,11 +70,11 @@ func formatCPU(p protocol.ProcessStats) string {
 	return time.Duration(p.CPUUserNanos + p.CPUSystemNanos).Round(time.Millisecond).String()
 }
 
-// statsParallelism bounds the session stats requests `agt daemon stats`
+// statsParallelism bounds the session stats requests `agt server stats`
 // has in flight; the daemon serves up to 16 per control stream.
 const statsParallelism = 8
 
-// printDaemonStats is `agt daemon stats`: the daemon process, then one
+// printDaemonStats is `agt server stats`: the daemon process, then one
 // row per running session, then totals.
 func (c *client) printDaemonStats(w io.Writer) error {
 	resp, err := c.call(&protocol.Request{GetDaemonStats: protocol.Empty}, 0, func(r *protocol.Response) bool { return r.DaemonStats != nil })
