@@ -1,0 +1,73 @@
+name: test
+
+# The Go test suite (`make test`, with the race detector), `go vet`, and the
+# worker's tests under cgo's full pointer checks, on Linux and macOS: PTY
+# and process handling differ between the two. Nothing else in CI runs the
+# tests; the release workflow only builds and smoke tests the binaries.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The same toolchains as release.yml and mise.toml.
+  GO_VERSION: "1.26.x"
+  ZIG_VERSION: "0.17.0"
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            runner: ubuntu-24.04
+          - os: macos
+            runner: macos-15
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      # What scripts/linux-test.Dockerfile installs for the tests.
+      - name: Install test tools
+        if: matrix.os == 'linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends procps lsof
+      # Without GHOSTTY_TARGET, libghostty-vt is built for the CPU it is built
+      # on, and runners differ: the CPU is in the key, so a build is never
+      # restored onto a CPU that lacks its instructions.
+      - name: Identify the CPU
+        id: cpu
+        run: |
+          if [[ "${RUNNER_OS}" == macOS ]]; then
+            model="$(sysctl -n machdep.cpu.brand_string)"
+          else
+            model="$(grep -m1 -E '^(model name|CPU part)' /proc/cpuinfo)"
+          fi
+          echo "key=$(printf '%s %s' "$(uname -m)" "${model}" | shasum | cut -c1-12)" >>"${GITHUB_OUTPUT}"
+      - uses: actions/cache@v6
+        with:
+          path: .build
+          key: libghostty-test-${{ matrix.os }}-${{ steps.cpu.outputs.key }}-${{ env.ZIG_VERSION }}-${{ hashFiles('scripts/build-libghostty.sh') }}
+      - name: Build libghostty-vt
+        run: make libghostty
+      - name: Vet
+        run: make vet
+      - name: Test
+        run: make test
+      - name: Test the worker with cgocheck2
+        run: make test-cgocheck
