@@ -186,3 +186,35 @@ func TestLostTokenedRequestIsSent(t *testing.T) {
 		t.Fatal("the request did not give up")
 	}
 }
+
+func TestReadInitialPrompt(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "TASK.md")
+	if err := os.WriteFile(file, []byte("# Task\n\nfix it\n\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		text, file, stdin string
+		want, err         string
+	}{
+		{want: ""},
+		{text: "do it  \n", want: "do it"},
+		{file: file, want: "# Task\n\nfix it"},
+		{file: "-", stdin: "from stdin\n", want: "from stdin"},
+		{text: "a", file: file, err: "not both"},
+		{text: " \n", err: "empty"},
+		{file: filepath.Join(dir, "missing"), err: "failed to read"},
+		{text: "\xff", err: "UTF-8"},
+		{text: strings.Repeat("x", protocol.MaxInitialPrompt+1), err: "longer than"},
+	} {
+		got, err := readInitialPrompt(tc.text, tc.file, strings.NewReader(tc.stdin))
+		switch {
+		case tc.err != "":
+			if err == nil || !strings.Contains(err.Error(), tc.err) {
+				t.Errorf("%q/%q: err = %v, want %q", tc.text, tc.file, err, tc.err)
+			}
+		case err != nil || string(got) != tc.want || (tc.want == "" && got != nil):
+			t.Errorf("%q/%q = %q, %v; want %q", tc.text, tc.file, got, err, tc.want)
+		}
+	}
+}

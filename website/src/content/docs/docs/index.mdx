@@ -33,6 +33,12 @@ Give the task a name. agtd creates a session and starts your default agent in an
 
 <Terminal commands={['agt new fix-tests']} />
 
+To hand the agent its task as it starts, and leave it running without attaching, pass a prompt and `--detach`:
+
+<Terminal commands={['agt new --detach --prompt-file TASK.md fix-tests']} />
+
+agtd submits the prompt once the agent is ready for input, whether or not you are still connected.
+
 Pass `--cwd DIR` to run it somewhere else. To keep two agents apart in one repository, create a git worktree yourself and point the session at it.
 
 ## See what needs you

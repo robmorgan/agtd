@@ -533,6 +533,7 @@ features both listed. Today there is one protocol version (1), and these capabil
 | `kill-expect-uid` | `KillSession.ExpectUID` appended after the token: the daemon refuses a stop or remove whose UID is not the session's current incarnation, so a remove confirmed in the inbox never deletes a newer session that reused the name |
 | `ssh-agent` | `ssh-agent` streams: `ForwardSSHAgent` and the messages on them. A worker lists it in its answer to `Hello` only when its agent was started with the worker's agent socket as `SSH_AUTH_SOCK` (see "SSH Agent Forwarding") |
 | `workspace-clone` | `CreateSession.Clone` (a presence byte, then `Workspace`, `URL` and `Path`) appended after `Colors`: a session that clones a repository with the client's forwarded agent (see "Cloning a workspace") |
+| `initial-prompt` | `CreateSession.Prompt` (bytes, empty for none, at most `MaxInitialPrompt`, 256 KiB) appended after `Clone`: the agent's first prompt, which the worker submits once the program is ready for input (see "The initial prompt") |
 
 The protocol grows without breaking older peers this way: a new message kind, or a field appended
 to the end of an existing message or struct (a session record, even inside a list), comes with a
@@ -637,6 +638,7 @@ happened to a session: an id, the session, a time, a kind, an attention level (`
 | `ssh_agent_signed` | info | the worker, for each signature a forwarded SSH agent gave a program in the session: what was signed (a login, as whom, and to which host when the client's agent accepted a binding for the login's session; an SSHSIG namespace), the key and the client (see "SSH Agent Forwarding") |
 | `ssh_agent_refused` | info | the worker, for a request a forwarded agent never takes (adding or removing keys, say), or a signature the client did not give; refusals held back are counted in a later one ("... (and 4 more like it)", or "refused 9 more requests, too many different ones to list each") |
 | `ssh_agent_unavailable` | info | the worker, when a program found no agent: once per gap in forwarding, and only in a session that has been forwarded to (never raises attention) |
+| `prompt_delivered` | info | the worker, when it submitted the session's initial prompt; the summary says what showed the program was ready (see "The initial prompt") |
 | `paired` | notice | the daemon, when a machine paired with a one-time code (host event) |
 | `pair_failed` | notice | the daemon, when a pairing window closed after 3 wrong codes; the summary names the last address that guessed (host event) |
 | `authorized` | notice | `agtd remote authorize`, when it adds a key (host event) |
@@ -849,6 +851,53 @@ Workspaces are daemon state, not configuration: they live in the `workspaces` ta
 them without touching the host's files. A session stores the workspace name next to the cwd
 resolved from it at creation. Workspaces are addressing only: agtd does not sync them, and
 creates one only by cloning it at a client's request.
+
+### The initial prompt
+
+`agt new --prompt TEXT` or `--prompt-file FILE` (often with `--detach`, which prints the session's
+address instead of attaching) creates a session with its first prompt (`CreateSession.Prompt`,
+`initial-prompt`). If it were typed right after creation, the prompt would reach the PTY before
+the program had drawn its input field or turned on bracketed paste, and be lost or mangled. So
+the daemon passes it to the worker, which submits it when the program is ready. The client may be
+gone by then. The design is in `docs/designs/initial-prompt.md`.
+
+The daemon writes the prompt to `sessions/<uid>.prompt` (0600, in the private runtime root) and
+passes the worker `--prompt-file`. Argv would show the prompt to every user of the machine and
+limit its size. The worker reads and removes the file before it marks the session running, and
+the daemon removes it anyway once the worker is ready or has failed. A clone takes no prompt.
+
+The worker holds the prompt on the owner goroutine (`internal/worker/prompt.go`). It checks again
+after output settles, on each activity tick, and on a timer. It submits the prompt as composed
+input (see "Composed input") once all of these hold:
+
+- the output has been quiet for 500 ms;
+- the agent or a shell holds the PTY's foreground;
+- one of:
+  - the program reports status (OSC 7501) and says it is idle or done;
+  - it reports nothing, and its input field is on screen. For an agent whose field profile says
+    it reports status (Claude Code, Codex), this counts only after 15 s without a report.
+    Claude Code draws its field a moment before it handles Enter, and Codex opens with dialogs
+    ("Trust this folder?", "Update now") whose `› 1.` choice the field rules take for a prompt
+    row;
+  - the worker has no field profile for the agent, so neither signal is reliable for it: it has
+    printed something and gone quiet, at least 5 s after the worker started.
+
+A program that says it is working or blocked keeps the prompt for as long as that lasts, and so
+does a known agent with no field yet. Typing the prompt into a dialog could answer the dialog.
+
+A program can also lose the Enter: pi drops one while it redraws, measured at random points in
+its first seconds. So 1 s after the Enter, once the screen has settled, the worker checks again.
+If the program says it is working, or the prompt's opening words (spaces ignored, or a
+`[Pasted text …]` placeholder) are gone from the field, the prompt went. If the words are still
+there, the worker presses Enter again, at most 3 Enters in all. An Enter goes only while the
+prompt sits unsent in the field, so it cannot submit anything else.
+
+The worker then records a `prompt_delivered` event, which says what showed the program was ready
+and how many Enters it took. A full input queue makes the worker try again at the next check. A
+token retry of the `CreateSession` is answered with the first session and never submits a second
+prompt. While it has not been sent, the prompt crosses live handoffs (`handoffState.Prompt`, an
+optional field that needs no new handoff format; an older image drops it). A worker that crashes
+before sending it loses it.
 
 ### Cloning a workspace
 

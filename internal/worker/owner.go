@@ -64,6 +64,9 @@ type ownerState struct {
 	// to record, decided once each time it enters it.
 	altRecord  *altRecord
 	altChecked bool
+	// prompt is the initial prompt waiting for the program to be ready,
+	// nil when there is none (prompt.go).
+	prompt *initialPrompt
 	// owner is the goroutine this state belongs to, for timers that need
 	// to get back onto it.
 	owner *owner
@@ -284,6 +287,8 @@ func (s *ownerState) tickActivity() {
 		s.activity.tick(now, foregroundPGID(s.ptmx), s.watched())
 	}
 	s.terminal.compressIdle(now)
+	// The foreground may have changed hands since the last check.
+	s.checkPrompt(now)
 }
 
 // resize applies a client's geometry. A zero row or column count (a client
@@ -357,6 +362,7 @@ func (s *ownerState) publishScanned(data []byte) error {
 	s.outputChunks++
 	s.lastOutputAt = time.Now()
 	defer s.noteFrameOutput()
+	defer s.schedulePromptCheck()
 	if len(s.groundWaiters) > 0 {
 		n, writes, effects := s.terminal.feedUntilGround(data)
 		s.afterFeed(writes, effects)

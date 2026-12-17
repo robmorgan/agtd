@@ -42,6 +42,8 @@ func TestCommandsParse(t *testing.T) {
 		{[]string{"new", "fix-failing-tests"}, "agt new", []string{"fix-failing-tests"}, nil},
 		{[]string{"new", "--cwd", "/tmp", "--agent", "codex", "--workspace", "mono", "x"}, "agt new", []string{"x"}, map[string]string{"cwd": "/tmp", "agent": "codex", "workspace": "mono"}},
 		{[]string{"new", "-w", "mono", "-C", "svc", "dev/x"}, "agt new", []string{"dev/x"}, map[string]string{"cwd": "svc", "workspace": "mono"}},
+		{[]string{"new", "--detach", "--prompt-file", "TASK.md", "x"}, "agt new", []string{"x"}, map[string]string{"detach": "true", "prompt-file": "TASK.md"}},
+		{[]string{"new", "-d", "-p", "fix it"}, "agt new", nil, map[string]string{"detach": "true", "prompt": "fix it"}},
 		{[]string{"rm", "demo"}, "agt rm", []string{"demo"}, nil},
 		{[]string{"kill", "--rm", "demo"}, "agt kill", []string{"demo"}, map[string]string{"rm": "true"}},
 		{[]string{"detach"}, "agt detach", nil, nil},

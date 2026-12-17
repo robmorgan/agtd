@@ -124,7 +124,17 @@ type CreateSession struct {
 	// clones a repository rather than one that runs an agent: Cwd, Agent,
 	// Model and Workspace are then empty.
 	Clone *CloneWorkspace
+	// Prompt (CapInitialPrompt), when not empty, is the agent's first
+	// prompt: the session's worker holds it until the program is ready
+	// for input and then submits it as composed input (CapAttachCompose),
+	// once. At most MaxInitialPrompt bytes; never with Clone.
+	Prompt []byte
 }
+
+// MaxInitialPrompt bounds CreateSession.Prompt. A prompt is pasted into
+// the program's input field, so it is text a person could have pasted, not
+// a transfer.
+const MaxInitialPrompt = 256 << 10
 
 // CloneWorkspace asks for a session whose program is `git clone URL Path`,
 // run with SSH_AUTH_SOCK answered only by the forwarder of the attachment
@@ -936,6 +946,9 @@ func encodeRequest(req *Request, f Features) (kind, []byte, error) {
 				e.str(c.Clone.Path)
 			}
 		}
+		if e.f.Has(CapInitialPrompt) {
+			e.bytes(c.Prompt)
+		}
 		return kCreateSessionRequest, e.buf, e.err
 	case req.KillSession != nil:
 		e.str(req.KillSession.SessionID)
@@ -1110,6 +1123,11 @@ func decodeRequest(k kind, payload []byte, f Features) (*Request, error) {
 		}
 		if d.f.Has(CapWorkspaceClone) && d.bool() {
 			req.CreateSession.Clone = &CloneWorkspace{Workspace: d.str(), URL: d.str(), Path: d.str()}
+		}
+		if d.f.Has(CapInitialPrompt) {
+			if p := d.bytes(); len(p) > 0 {
+				req.CreateSession.Prompt = p
+			}
 		}
 	case kKillSessionRequest:
 		req.KillSession = &KillSession{SessionID: d.str(), Remove: d.bool()}

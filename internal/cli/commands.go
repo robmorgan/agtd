@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 
@@ -47,9 +49,15 @@ func (a *app) commands() []*cobra.Command {
 	runtime.Hidden = true
 	cmds = append(cmds, runtime, a.benchCommands())
 
-	var cwd, agent, workspace string
+	var cwd, agent, workspace, promptText, promptFile string
+	var detachNew bool
 	newCmd := a.command("new [NAME]", "Start and attach to a new session", optionalArg, func(args []string) error {
 		name := firstArg(args)
+		// Read before anything is started, so a missing file fails fast.
+		prompt, err := readInitialPrompt(promptText, promptFile, os.Stdin)
+		if err != nil {
+			return err
+		}
 		if a.host == autoHostName {
 			if err := a.placeSession(agent, workspace, cwd); err != nil {
 				return err
@@ -65,19 +73,39 @@ func (a *app) commands() []*cobra.Command {
 		if err != nil {
 			return err
 		}
+		if prompt != nil {
+			if err := c.requireFeature(protocol.CapInitialPrompt, "take an initial prompt"); err != nil {
+				return err
+			}
+			req.Prompt = prompt
+		}
 		req.Colors = terminalColors()
 		resp, err := c.call(&protocol.Request{CreateSession: req}, 0, func(r *protocol.Response) bool { return r.CreateSession != nil })
 		if err != nil {
 			return err
+		}
+		if detachNew {
+			// The address alone, for scripts: `s=$(agt new -d ...)`.
+			addr := resp.CreateSession.SessionID
+			if host := c.remoteName(); host != "" {
+				addr = host + "/" + addr
+			}
+			fmt.Println(escapeControls(addr))
+			return nil
 		}
 		return c.attachSessionUID(resp.CreateSession.SessionID, resp.CreateSession.UID)
 	})
 	newCmd.Flags().StringVarP(&cwd, "cwd", "C", "", "Directory the agent runs in (default: the current directory, or the workspace root with --workspace, where DIR is relative to it)")
 	newCmd.Flags().StringVar(&agent, "agent", "", "")
 	newCmd.Flags().StringVarP(&workspace, "workspace", "w", "", "Run in a workspace (see `agt workspace`)")
+	newCmd.Flags().StringVarP(&promptText, "prompt", "p", "", "The agent's first prompt, submitted once it is ready for input")
+	newCmd.Flags().StringVar(&promptFile, "prompt-file", "", "Read the first prompt from FILE on this machine (- for standard input)")
+	newCmd.Flags().BoolVarP(&detachNew, "detach", "d", false, "Start the session without attaching, and print its address")
 	withValue(newCmd, "cwd", "DIR")
 	withValue(newCmd, "agent", "AGENT")
 	withValue(newCmd, "workspace", "NAME")
+	withValue(newCmd, "prompt", "TEXT")
+	withValue(newCmd, "prompt-file", "FILE")
 	cmds = append(cmds, annotate(newCmd, "[OPTIONS] [[HOST/]NAME]", "[[HOST/]NAME]  The session's name (default: chosen by the daemon); a HOST/ prefix starts it on that host"))
 
 	var killRm bool
@@ -772,6 +800,46 @@ func printSession(w io.Writer, s *session.Record, now time.Time) {
 	}
 }
 
+// readInitialPrompt is `agt new`'s first prompt: text, or the contents of
+// file (stdin for -), nil for neither. Trailing whitespace is dropped (a
+// file's last newline would otherwise reach the program before its Enter);
+// what is left must be non-empty UTF-8 within protocol.MaxInitialPrompt.
+func readInitialPrompt(text, file string, stdin io.Reader) ([]byte, error) {
+	var data []byte
+	switch {
+	case text != "" && file != "":
+		return nil, errors.New("use either --prompt or --prompt-file, not both")
+	case text != "":
+		data = []byte(text)
+	case file == "-":
+		var err error
+		if data, err = io.ReadAll(io.LimitReader(stdin, protocol.MaxInitialPrompt+1)); err != nil {
+			return nil, fmt.Errorf("failed to read the prompt from standard input: %w", err)
+		}
+	case file != "":
+		f, err := os.Open(file)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read the prompt: %w", err)
+		}
+		defer f.Close()
+		if data, err = io.ReadAll(io.LimitReader(f, protocol.MaxInitialPrompt+1)); err != nil {
+			return nil, fmt.Errorf("failed to read the prompt from %s: %w", file, err)
+		}
+	default:
+		return nil, nil
+	}
+	data = bytes.TrimRight(data, " \t\r\n")
+	switch {
+	case len(data) > protocol.MaxInitialPrompt:
+		return nil, fmt.Errorf("the prompt is longer than %d KiB", protocol.MaxInitialPrompt>>10)
+	case len(data) == 0:
+		return nil, errors.New("the prompt is empty")
+	case !utf8.Valid(data):
+		return nil, errors.New("the prompt is not UTF-8 text")
+	}
+	return data, nil
+}
+
 // newSessionRequest resolves `agt new`'s arguments.
 func (c *client) newSessionRequest(name, cwd, agent, workspace string) (*protocol.CreateSession, error) {
 	req := &protocol.CreateSession{}
@@ -927,17 +995,8 @@ func (a *app) cloneWorkspace(name, path, url string) error {
 	if err := c.checkForwarding(); err != nil {
 		return fmt.Errorf("--clone uses only your forwarded SSH agent: %w", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), c.requestTimeout())
-	cs, err := c.controlStream(ctx)
-	cancel()
-	if err != nil {
+	if err := c.requireFeature(protocol.CapWorkspaceClone, "clone"); err != nil {
 		return err
-	}
-	if !cs.features.Has(protocol.CapWorkspaceClone) {
-		if host := c.remoteName(); host != "" {
-			return fmt.Errorf("agtd on %s is too old to clone; upgrade it there with `agtd upgrade`", host)
-		}
-		return fmt.Errorf("the local agtd is too old to clone; %s", upgradeHint)
 	}
 	req := &protocol.CreateSession{Clone: &protocol.CloneWorkspace{Workspace: name, URL: url, Path: path}, Colors: terminalColors()}
 	resp, err := c.call(&protocol.Request{CreateSession: req}, 0, func(r *protocol.Response) bool { return r.CreateSession != nil })
@@ -972,6 +1031,24 @@ func (a *app) cloneWorkspace(name, path, url string) error {
 		return fmt.Errorf("%s; its output is in `agt history %s`", formatSessionEnd(ended), escapeControls(addr))
 	}
 	return c.addWorkspace(name, path)
+}
+
+// requireFeature fails unless c's daemon negotiated capability, saying the
+// daemon is too old to do what.
+func (c *client) requireFeature(capability, what string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), c.requestTimeout())
+	cs, err := c.controlStream(ctx)
+	cancel()
+	if err != nil {
+		return err
+	}
+	if cs.features.Has(capability) {
+		return nil
+	}
+	if host := c.remoteName(); host != "" {
+		return fmt.Errorf("agtd on %s is too old to %s; upgrade it there with `agtd upgrade`", host, what)
+	}
+	return fmt.Errorf("the local agtd is too old to %s; %s", what, upgradeHint)
 }
 
 // cloneFailureLines is how much of a failed clone's output agt shows when

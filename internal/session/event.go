@@ -91,6 +91,10 @@ const (
 	// and only for a session that has been forwarded to before (info: it
 	// never raises attention).
 	EventSSHAgentUnavailable EventKind = "ssh_agent_unavailable"
+	// EventPromptDelivered: the worker submitted the session's initial
+	// prompt (CreateSession.Prompt) to the program; the summary says what
+	// told it the program was ready (info).
+	EventPromptDelivered EventKind = "prompt_delivered"
 
 	// Host events are about the machine, not a session (their SessionID is
 	// empty): an audit record of who can reach the daemon remotely.

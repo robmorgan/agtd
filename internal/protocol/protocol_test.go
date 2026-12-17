@@ -430,11 +430,12 @@ func TestTerminalColorsFrames(t *testing.T) {
 	}
 	want := []byte{
 		0x50, 0x44, 0x47, 0x41, 0x01, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00,
-		0x21, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x2f, 0x77, 0x00, 0x05,
+		0x25, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x2f, 0x77, 0x00, 0x05,
 		0x00, 0x00, 0x00, 0x63, 0x6f, 0x64, 0x65, 0x78, 0x00, 0x00, 0x03, 0x00,
 		0x00, 0x00, 0x74, 0x6f, 0x6b, // token
 		0x01, 0xdd, 0xdd, 0xdd, 0x1e, 0x1e, 0x2e, // colours: present, fg, bg
-		0x00, // no clone (workspace-clone)
+		0x00,                   // no clone (workspace-clone)
+		0x00, 0x00, 0x00, 0x00, // no prompt (initial-prompt)
 	}
 	if !bytes.Equal(buf.Bytes(), want) {
 		t.Fatalf("create encoding changed\n got % x\nwant % x", buf.Bytes(), want)
@@ -572,4 +573,49 @@ func TestComposeGoldenFrames(t *testing.T) {
 		0x01, // compose
 	})
 	roundTripRequest(t, &Request{SendInput: &SendInput{SessionID: "ab", Data: []byte("run it"), SourceSessionID: strp("o"), Compose: true}})
+}
+
+// An initial prompt rides at the end of CreateSession, under
+// initial-prompt; without the capability the frame is the one older peers
+// know.
+func TestInitialPromptFrames(t *testing.T) {
+	create := &Request{CreateSession: &CreateSession{Token: "t", Prompt: []byte("hi\n")}}
+	f := NegotiateFeatures([]string{CapRequestTokens, CapInitialPrompt}, []string{CapRequestTokens, CapInitialPrompt})
+	var buf bytes.Buffer
+	if err := WriteRequestWith(&buf, f, create); err != nil {
+		t.Fatal(err)
+	}
+	want := []byte{
+		0x50, 0x44, 0x47, 0x41, 0x01, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00,
+		0x17, 0x00, 0x00, 0x00,
+		0x00, 0x00, 0x00, 0x00, // cwd
+		0x00,                   // no name
+		0x00, 0x00, 0x00, 0x00, // agent
+		0x00, 0x00, // no model, no workspace
+		0x01, 0x00, 0x00, 0x00, 0x74, // token
+		0x03, 0x00, 0x00, 0x00, 0x68, 0x69, 0x0a, // prompt "hi\n"
+	}
+	if !bytes.Equal(buf.Bytes(), want) {
+		t.Fatalf("prompt encoding changed\n got % x\nwant % x", buf.Bytes(), want)
+	}
+	if got, err := ReadRequestWith(bytes.NewReader(want), f); err != nil || !reflect.DeepEqual(got, create) {
+		t.Fatalf("prompt decode = %#v, %v", got, err)
+	}
+	// No prompt is an empty field, decoded as nil.
+	none := &Request{CreateSession: &CreateSession{Token: "t"}}
+	buf.Reset()
+	if err := WriteRequestWith(&buf, f, none); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ReadRequestWith(bytes.NewReader(buf.Bytes()), f); err != nil || !reflect.DeepEqual(got, none) {
+		t.Fatalf("no-prompt decode = %#v, %v", got, err)
+	}
+	// An older daemon never sees the prompt.
+	buf.Reset()
+	if err := WriteRequest(&buf, create); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ReadRequest(bytes.NewReader(buf.Bytes())); err != nil || got.CreateSession.Prompt != nil {
+		t.Fatalf("create without the capability = %#v, %v", got, err)
+	}
 }
