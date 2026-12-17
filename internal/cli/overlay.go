@@ -573,7 +573,8 @@ func (o *overlay) body(width, height int) []line {
 	// host/session, the remote host's latency and how long the session has
 	// been running on the right.
 	name := escapeControls(o.session)
-	right := []span{{"", o.hostName() + "/" + name}}
+	host := o.hostName()
+	right := []span{{"", host + "/" + name}}
 	if rtt := o.latency(); rtt > 0 {
 		right = append(right, span{t.mutedFG, "  " + formatOverlayLatency(rtt)})
 	}
@@ -584,6 +585,15 @@ func (o *overlay) body(width, height int) []line {
 	used := 1 + runeLen(o.title())
 	for _, s := range right {
 		used += runeLen(s.text)
+	}
+	// A host name too long for the row is cut short, so the session's
+	// name, the part that tells sessions apart, stays.
+	if over := used + 1 - width; over > 0 {
+		if h := []rune(host); len(h)-over >= 2 {
+			host = string(h[:len(h)-over-1]) + "…"
+			right[0].text = host + "/" + name
+			used -= over
+		}
 	}
 	if gap := width - used; gap > 0 {
 		title.spans = append(title.spans, span{"", strings.Repeat(" ", gap)})
