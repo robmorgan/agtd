@@ -63,7 +63,7 @@ const (
 	daemonStopTimeout  = 5 * time.Second
 	pollInterval       = 100 * time.Millisecond
 
-	upgradeHint = "run `agt daemon upgrade` (set AGTD_BIN to choose the daemon binary)"
+	upgradeHint = "run `agt server upgrade` (set AGTD_BIN to choose the daemon binary)"
 )
 
 func (c *client) remoteName() string {
@@ -441,15 +441,17 @@ func (c *client) manage(req *protocol.ManagementRequest, timeout time.Duration) 
 
 // prepareDaemon makes sure a daemon is there for a command. Every command
 // goes through the daemon, which alone owns session state; with no
-// compatible daemon a command fails and names the fix. `agt daemon`
+// compatible daemon a command fails and names the fix. `agt server`
 // subcommands only need something to talk to, since they exist to repair a
-// missing or mismatched daemon; `agt daemon upgrade` needs nothing. A
+// missing or mismatched daemon; `agt server upgrade` needs nothing. A
 // remote daemon is never started, restarted or replaced from here.
 func (c *client) prepareDaemon(daemonCommand string) error {
 	if c.host != nil {
 		switch daemonCommand {
-		case "restart", "upgrade":
-			return fmt.Errorf("`agt daemon %s` only manages the local daemon; run `agtd` on `%s` instead", daemonCommand, c.host.Name)
+		case "restart":
+			return fmt.Errorf("`agt server restart` only manages this machine's server; run `agt server restart` on `%s` instead", c.host.Name)
+		case "upgrade":
+			return fmt.Errorf("`agt server upgrade` only manages this machine's server; to upgrade `%s`'s, run `agt server install ssh://ADDRESS` for it again", c.host.Name)
 		case "":
 			return c.ensureCompatible()
 		}
