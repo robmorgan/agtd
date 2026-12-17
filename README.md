@@ -148,6 +148,15 @@ agt status --stats fix-tests
 agt server stats
 ```
 
+For scripts, `agt status --json` prints the session as one JSON object: the fields of a line of
+`agt ls --json`, then the details (`model`, `foreground`, `title`, `exit_code`, `error`, pids and
+RFC 3339 times), the git state under `git` and, with `--stats`, the resource usage under `stats`
+(in bytes and nanoseconds). Fields are only ever added:
+
+```sh
+agt status --json fix-tests | jq -r '.activity, .git.branch, (.git.files | length)'
+```
+
 Stop a task:
 
 ```sh

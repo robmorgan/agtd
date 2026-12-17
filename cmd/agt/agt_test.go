@@ -358,6 +358,25 @@ func TestAttachEndToEnd(t *testing.T) {
 	if out := e.mustRun("agt", "status", "two"); !strings.Contains(out, "status: exited") {
 		t.Fatalf("status two:\n%s", out)
 	}
+	// For scripts: one JSON object, with the stats of a running session.
+	var st struct {
+		Host, Name, UID, Status string
+		ExitCode                *int32 `json:"exit_code"`
+		Git                     *struct{ Repo bool }
+		Stats                   *struct{ Worker struct{ PID uint32 } }
+	}
+	if err := json.Unmarshal([]byte(e.mustRun("agt", "status", "--json", "--stats", "two")), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.Host != "local" || st.Name != "two" || st.UID == "" || st.Status != "exited" || st.ExitCode == nil || *st.ExitCode != 0 || st.Git == nil || st.Stats != nil {
+		t.Fatalf("status --json two: %+v", st)
+	}
+	if err := json.Unmarshal([]byte(e.mustRun("agt", "status", "--json", "--stats", "demo")), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.Name != "demo" || st.Status != "running" || st.Stats == nil || st.Stats.Worker.PID == 0 {
+		t.Fatalf("status --json demo: %+v", st)
+	}
 	if out := e.mustRun("agt", "history", "demo"); !strings.Contains(out, "after-overlay") {
 		t.Fatalf("history:\n%s", out)
 	}

@@ -285,7 +285,7 @@ func (a *app) commands() []*cobra.Command {
 		return nil
 	}), "<SESSION_ID>", "<SESSION_ID>"))
 
-	var withStats bool
+	var withStats, asJSON bool
 	status := a.command("status SESSION", "Show detailed session status", oneArg, func(args []string) error {
 		id := args[0]
 		c, err := a.connect([]*string{&id}, "", nil)
@@ -301,7 +301,25 @@ func (a *app) commands() []*cobra.Command {
 		if err != nil {
 			return err
 		}
-		if w, err := c.welcome(); err == nil {
+		// The git section is extra: a daemon without it, or git failing,
+		// never fails the status.
+		w, _ := c.welcome()
+		var git *session.GitState
+		if w != nil && protocol.HasCapability(w.Capabilities, protocol.CapGitState) {
+			if git, err = c.gitState(id); err != nil {
+				git = &session.GitState{Error: err.Error()}
+			}
+		}
+		var stats *protocol.SessionStats
+		if withStats && resp.Session.Status == session.StatusRunning {
+			if stats, err = c.sessionStats(id); err != nil {
+				return err
+			}
+		}
+		if asJSON {
+			return writeStatusJSON(os.Stdout, hostSession{host: c.remoteName(), welcome: w, rec: *resp.Session}, git, stats)
+		}
+		if w != nil {
 			if host := c.remoteName(); host != "" {
 				fmt.Printf("host: %s\n", host)
 			}
@@ -310,25 +328,16 @@ func (a *app) commands() []*cobra.Command {
 			}
 		}
 		printSession(os.Stdout, resp.Session, time.Now())
-		// The git section is extra: a daemon without it, or git failing,
-		// never fails the status.
-		if w, err := c.welcome(); err == nil && protocol.HasCapability(w.Capabilities, protocol.CapGitState) {
-			st, err := c.gitState(id)
-			if err != nil {
-				st = &session.GitState{Error: err.Error()}
-			}
-			printGitState(os.Stdout, st, time.Now())
+		if git != nil {
+			printGitState(os.Stdout, git, time.Now())
 		}
-		if withStats && resp.Session.Status == session.StatusRunning {
-			stats, err := c.sessionStats(id)
-			if err != nil {
-				return err
-			}
+		if stats != nil {
 			printSessionStats(os.Stdout, stats)
 		}
 		return nil
 	})
 	status.Flags().BoolVar(&withStats, "stats", false, "Also show the session's resource usage (memory, CPU, threads, files)")
+	status.Flags().BoolVar(&asJSON, "json", false, "Print one JSON object: the session as in `agt list --json`, and its details, git state and (with --stats) resource usage")
 	cmds = append(cmds, annotate(status, "[OPTIONS] <SESSION_ID>", "<SESSION_ID>"))
 
 	var diffStat, diffNameOnly bool

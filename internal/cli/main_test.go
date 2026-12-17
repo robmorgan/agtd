@@ -57,6 +57,7 @@ func TestCommandsParse(t *testing.T) {
 		{[]string{"daemon", "restart"}, "agt server restart", nil, nil},
 		{[]string{"daemon", "stats"}, "agt server stats", nil, nil},
 		{[]string{"status", "--stats", "demo"}, "agt status", []string{"demo"}, map[string]string{"stats": "true"}},
+		{[]string{"status", "--json", "--stats", "demo"}, "agt status", []string{"demo"}, map[string]string{"json": "true", "stats": "true"}},
 		{[]string{"daemon", "upgrade"}, "agt server upgrade", nil, nil},
 		{[]string{"server", "info"}, "agt server info", nil, nil},
 		{[]string{"server", "install", "ssh://me@devbox:2222", "--name", "dev", "--listen", "100.64.0.5", "--yes"}, "agt server install", []string{"ssh://me@devbox:2222"}, map[string]string{"name": "dev", "listen": "100.64.0.5", "yes": "true"}},
