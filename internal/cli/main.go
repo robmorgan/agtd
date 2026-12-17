@@ -68,6 +68,10 @@ func Main(args []string) (status int) {
 	if err == nil {
 		return 0
 	}
+	var exit exitError
+	if errors.As(err, &exit) {
+		return exit.code
+	}
 	var usage usageError
 	if errors.As(err, &usage) || !a.ran {
 		fmt.Fprintf(os.Stderr, "error: %v\n\nFor more information, try '--help'.\n", err)

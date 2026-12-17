@@ -238,6 +238,45 @@ command for each event with `AGTD_EVENT_ID`, `_HOST`, `_SESSION`, `_KIND`, `_ATT
 `_SUMMARY` and `_TIME` set (`_SESSION` is empty for a host event). Following reconnects by itself (after a daemon restart, or a lost
 connection to a remote host) and resumes after the last event it printed.
 
+### Waiting for a session
+
+A script or a bot that hands an agent work does not have to poll: `agt wait` blocks until the
+session gets somewhere, and its exit status says where.
+
+```sh
+agt wait fix-tests --timeout 30m         # until the agent reports it is done
+agt wait fix-tests --until done,idle     # any of several states
+agt wait devbox/fix-tests --until exited --json
+```
+
+`--until` takes `working`, `idle`, `blocked`, `done`, `error` or `exited` (default `done`): the
+agent's own status reports, so an agent that does not report shows as `working` until it exits.
+The wait also ends when the session cannot go on by itself, whatever was asked for:
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | the session reached a state `--until` named |
+| 3 | it is blocked on you (a permission prompt, a question) |
+| 4 | the agent reported an error |
+| 5 | the session ended, or was removed |
+| 124 | `--timeout` ran out |
+| 1, 2 | the wait itself failed (no such session, no daemon), or bad usage |
+
+It prints the state, with the agent's message when it gave one (`done  Tests pass`), or one JSON
+object with `--json` (`state`, `reached`, `timed_out`, `message`, `exit_code`). It follows the
+session's events rather than sampling its status, so a state the session passed through counts even
+if it has moved on, and a daemon restart or a lost connection to a remote host is waited out.
+
+```sh
+agt send-input fix-tests --compose "run the tests and fix what fails"
+agt wait fix-tests --timeout 30m
+case $? in
+  0) agt diff fix-tests ;;
+  3) echo "fix-tests needs an answer" ;;
+  124) echo "still working after 30 minutes" ;;
+esac
+```
+
 ### Making agents ask out loud
 
 The clearest signal is a program status report (OSC 7501): one escape sequence that says what the

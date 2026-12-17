@@ -70,6 +70,9 @@ func TestCommandsParse(t *testing.T) {
 		{[]string{"events"}, "agt events", nil, map[string]string{"follow": "false", "lines": "20"}},
 		{[]string{"events", "dev/demo", "-f", "--json", "--notify", "--level", "action", "--exec", "echo hi", "-n", "5", "--after", "42"},
 			"agt events", []string{"dev/demo"}, map[string]string{"follow": "true", "json": "true", "notify": "true", "level": "action", "exec": "echo hi", "lines": "5"}},
+		{[]string{"wait", "demo"}, "agt wait", []string{"demo"}, map[string]string{"until": "done", "timeout": "0s"}},
+		{[]string{"wait", "dev/demo", "--until", "done,idle", "--timeout", "30m", "--json"}, "agt wait", []string{"dev/demo"},
+			map[string]string{"until": "done,idle", "timeout": "30m0s", "json": "true"}},
 	} {
 		cmd, pos := parse(t, tc.args...)
 		if cmd.CommandPath() != tc.path || strings.Join(pos, " ") != strings.Join(tc.pos, " ") {

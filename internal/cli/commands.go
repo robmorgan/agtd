@@ -375,6 +375,34 @@ func (a *app) commands() []*cobra.Command {
 _TIME. Following reconnects by itself and resumes after the last event shown.`}
 	cmds = append(cmds, annotate(events, "[OPTIONS] [SESSION_ID]", "[SESSION_ID]"))
 
+	var wo waitOptions
+	wait := a.command("wait SESSION", "Wait until a session is done, blocked or over", oneArg, func(args []string) error {
+		return a.wait(args[0], wo, os.Stdout)
+	})
+	wait.Flags().StringVar(&wo.until, "until", "done", "The state to wait for: working, idle, blocked, done, error or exited (comma-separated for any of several)")
+	wait.Flags().DurationVar(&wo.timeout, "timeout", 0, "Give up after this long, such as 90s or 30m (default: wait forever)")
+	wait.Flags().BoolVar(&wo.json, "json", false, "Print the outcome as one JSON object")
+	withValue(wait, "until", "STATE")
+	withValue(wait, "timeout", "DURATION")
+	wait.Annotations = map[string]string{"after": `Examples:
+  agt wait fix-tests --timeout 30m      until the agent reports it is done
+  agt wait fix-tests --until done,idle  until it finished or wants a prompt
+  agt wait devbox/fix-tests --until exited
+
+The wait also ends when the session cannot go on by itself, and the exit
+status says how it ended:
+  0    it reached a state --until named
+  3    it is blocked on you (a permission prompt, a question)
+  4    the agent reported an error
+  5    the session ended, or was removed
+  124  --timeout ran out
+  1    the wait itself failed (no such session, no daemon)
+
+The state is printed, with the agent's message when it gave one. States are
+the agent's own reports (see the attention model); one that does not report
+shows as working until it exits.`}
+	cmds = append(cmds, annotate(wait, "[OPTIONS] <SESSION_ID>", "<SESSION_ID>"))
+
 	var cloneURL string
 	addWorkspace := annotate(a.command("add NAME [PATH]", "Add a workspace, or clone one", workspaceAddArgs, func(args []string) error {
 		path := ""

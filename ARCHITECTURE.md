@@ -800,6 +800,22 @@ with the event in `AGTD_EVENT_*` variables: these are the task-level notificatio
 the same against a remote host. `agt ls`, `agt status`, the inbox and the Ctrl-Y overlay show
 attention and activity, and order live sessions needing action first.
 
+`agt wait SESSION --until STATE[,STATE] [--timeout D]` (`internal/cli/wait.go`) is the same stream
+used to block a script until a session gets somewhere, with no request of its own: it reads the
+newest event id, then the session's record, then follows the session's events after that id. A
+state the session passed through counts even if it has moved on (a `done` that an attach
+acknowledged a moment later), since its event is in the stream. The wait ends on a state `--until`
+names (exit 0), and on one the session cannot leave by itself: blocked (3), error (4), exited (5);
+a timeout exits 124. A lost stream is resumed after the last event seen, and the record is read
+again every 30 seconds regardless, which is what notices a session that was removed (its events go
+with it) or recreated under the same name (another UID). It is also read once a second into the
+wait: a worker writes an event and then the activity it brought, so a wait starting between the two
+would otherwise have the event behind its cursor and a record that does not show it yet.
+
+`send-input` is answered only once the session's record shows the input (the worker waits up to
+500 ms for its recorder to write), so a script's `agt send-input` followed by `agt wait --until
+done` does not read the `done` of the turn before. Typing from an attachment does not wait.
+
 ## Creating a Session
 
 When you create a session (`agt new [--cwd DIR] [NAME]`), the daemon:

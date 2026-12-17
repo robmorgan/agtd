@@ -449,6 +449,7 @@ agt artifact
 agt send-input
 agt status
 agt events
+agt wait
 agt kill
 agt rm
 agt server install | info | stats | restart | upgrade   (`agt daemon` is its old, hidden alias)
@@ -541,6 +542,7 @@ Done:
 - `install.sh`: an idempotent install that downloads the latest release (checked against `SHA256SUMS`) or builds from source for macOS, Debian/Ubuntu and Arch (private Go/Zig toolchains when the ones on PATH are too old; a rerun upgrades a running daemon with a live handoff).
 - Releases: a `v*` tag runs `.github/workflows/release.yml` (`scripts/release-build.sh`): Linux amd64/arm64 linked against glibc 2.28 by `zig cc`, a universal macOS binary signed and notarized, each smoke tested, published with `SHA256SUMS`.
 
+- `agt wait SESSION [--until STATE[,STATE]] [--timeout D] [--json]` (`internal/cli/wait.go`): a client-side wait on the events stream (no protocol change) for scripts, with `send-input` answered only once the session's record shows the input (`recorder.written`), so a wait after it never reads the turn before; it ends on an awaited state (exit 0) or on one the session cannot leave by itself: blocked (3), error (4), exited or removed (5); a timeout is 124.
 - `agt server install ssh://[USER@]HOST[:PORT]` (`internal/cli/server.go`): over the system `ssh` (one ControlMaster connection), runs install.sh on the machine, `agtd remote enable` unless already listening, then `agtd remote pair` under a forced tty (so a failure hangs it up and closes the window) and pairs with the code it prints; a rerun upgrades and keeps the pairing. `agt daemon` became `agt server`, with `daemon` kept as a hidden alias.
 - Audit: pairings, failed pairings, manual authorizations and revocations, and remote connections are host events (empty session id) in `agt events` (`internal/daemon/audit.go`).
 - Local echo: the worker finds the program's input field on its screen (`internal/worker/field.go`, `AttachField`/`Field` under `attach-field`, fixtures from Claude Code, Codex and pi) and `agt attach` draws typing there at once, sending keys as typed (`internal/cli/echo.go`, `[composer]` in config.toml); the design and its next phases are in `docs/designs/smooth-remote-attach.md`. The worker answers the program's default colour queries (OSC 10/11) with the client terminal's colours (`terminal-colors`, `internal/worker/colors.go`), since Codex waits only 250 ms for them.

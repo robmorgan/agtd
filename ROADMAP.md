@@ -869,6 +869,7 @@ agent appears stalled
 * [x] Expose changed files (staged, unstaged and untracked since the base; `agt diff --stat`)
 * [x] Expose artifacts (`agt artifacts`, `agt artifact`: diff, patch, history)
 * [x] Support task-level notifications (`agt events --follow --notify | --exec`)
+* [x] Wait for a session from a script (`agt wait --until STATE --timeout D`, with an exit status per outcome)
 
 ## Principle
 
