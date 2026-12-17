@@ -773,8 +773,11 @@ func TestFrameWaitsForSyncOutput(t *testing.T) {
 			for {
 				f := cl.readFrame()
 				text := frameText(f)
-				if c.ends && strings.Contains(text, "half") && !strings.Contains(text, "half done") {
-					t.Fatalf("a frame showed half the repaint: %q", text)
+				// Only inside the hold: on a loaded machine the script's
+				// 80 ms sleep can outlast frameSyncHold, and the frame
+				// is then right to come (the "left set" case).
+				if c.ends && strings.Contains(text, "half") && !strings.Contains(text, "half done") && time.Since(start) < frameSyncHold {
+					t.Fatalf("a frame showed half the repaint %v into the block: %q", time.Since(start), text)
 				}
 				if strings.Contains(text, c.want) {
 					if !c.ends && time.Since(start) < frameSyncHold/2 {

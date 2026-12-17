@@ -161,11 +161,15 @@ func TestOverlayTitleWithALongHostName(t *testing.T) {
 }
 
 func TestOverlayDraws(t *testing.T) {
-	o := newOverlay(testClient(t), "alpha", nil, nil)
+	// A named host, so the title does not depend on this machine's name:
+	// one too long for 60 columns leaves the title without its right side.
+	c := testClient(t)
+	c.host = &transport.Host{Name: "dev"}
+	o := newOverlay(c, "alpha", nil, nil)
 	o.submitSwitch = true
 	o.sessions = []session.Record{demo("alpha"), demo("beta")}
 	body := o.body(60, 20)
-	if got := stripANSI(body[1].render(60, o.theme)); !strings.HasPrefix(got, " Commands ") || !strings.Contains(got, "/alpha  ") || strings.Contains(got, "╱") {
+	if got := stripANSI(body[1].render(60, o.theme)); !strings.HasPrefix(got, " Commands ") || !strings.Contains(got, "dev/alpha  ") || strings.Contains(got, "╱") {
 		t.Fatalf("title %q", got)
 	}
 	o.latency = func() time.Duration { return 8240 * time.Microsecond }

@@ -81,7 +81,10 @@ IFS= read -r l
 echo "got:$l"
 sleep 30`, "hello")
 	c := h.attach(protocol.Geometry{Cols: 80, Rows: 24})
-	c.expectOutput("trust-this-folder")
+	// Printed before the attach, it is in the snapshot, not the output.
+	if !strings.Contains(string(c.snapshot), "trust-this-folder") {
+		c.expectOutput("trust-this-folder")
+	}
 	time.Sleep(4 * promptFallback)
 	if evs := h.events(session.EventPromptDelivered); len(evs) != 0 {
 		t.Fatalf("prompt delivered to a blocked program: %v", evs)
