@@ -145,6 +145,21 @@ func TestOverlayKeys(t *testing.T) {
 	}
 }
 
+// A host name too long for the title row is cut short: the session's name
+// stays, and with no room for even a short host the right side is left out.
+func TestOverlayTitleWithALongHostName(t *testing.T) {
+	c := testClient(t)
+	c.host = &transport.Host{Name: strings.Repeat("h", 80)}
+	o := newOverlay(c, "alpha", nil, nil)
+	got := stripANSI(o.body(60, 20)[1].render(60, o.theme))
+	if !strings.HasPrefix(got, " Commands hhh") || !strings.Contains(got, "h…/alpha") || runeLen(got) != 60 {
+		t.Fatalf("title %q", got)
+	}
+	if got := stripANSI(o.body(14, 20)[1].render(14, o.theme)); strings.Contains(got, "alpha") {
+		t.Fatalf("title in 14 columns %q", got)
+	}
+}
+
 func TestOverlayDraws(t *testing.T) {
 	o := newOverlay(testClient(t), "alpha", nil, nil)
 	o.submitSwitch = true
