@@ -251,14 +251,23 @@ func TestFieldProfiles(t *testing.T) {
 		app, agent, command string
 		want                fieldProfile
 	}{
-		{"claude-code", "x", "/x", fieldProfile{spare: 2, records: true}},
-		{"", "codex", "", fieldProfile{spare: 1, records: true}},
+		{"claude-code", "x", "/x", fieldProfile{spare: 2, records: true, reportsStatus: true}},
+		{"", "codex", "", fieldProfile{spare: 1, records: true, reportsStatus: true}},
 		{"", "mine", "/home/me/.local/bin/pi", fieldProfile{spare: 1, wrapKeepsSpace: true, records: true}},
 		{"", "", "/bin/sh", defaultFieldProfile},
 	} {
 		if got := fieldProfileFor(c.app, c.agent, c.command); got != c.want {
 			t.Errorf("profile(%q, %q, %q) = %+v, want %+v", c.app, c.agent, c.command, got, c.want)
 		}
+	}
+	// The initial prompt's fallback applies only to agents with no profile.
+	for agent, command := range map[string]string{"claude": "", "x": "/usr/bin/codex", "pi": "/x"} {
+		if !knownFieldProfile(agent, command) {
+			t.Errorf("knownFieldProfile(%q, %q) = false", agent, command)
+		}
+	}
+	if knownFieldProfile("sh", "/bin/sh") {
+		t.Error("knownFieldProfile(sh) = true")
 	}
 }
 

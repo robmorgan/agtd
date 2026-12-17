@@ -253,6 +253,10 @@ const (
 	// session that clones a repository with the client's forwarded SSH
 	// agent (CloneWorkspace).
 	CapWorkspaceClone = "workspace-clone"
+	// CapInitialPrompt: CreateSession ends with Prompt, the agent's first
+	// prompt, which the session's worker submits once the program is
+	// ready for input.
+	CapInitialPrompt = "initial-prompt"
 )
 
 // GlobalSessionID identifies one incarnation of a session across every
@@ -275,7 +279,7 @@ func Capabilities() []string {
 	return []string{CapControlStream, CapGitState, CapArtifacts, CapSessionUID, CapRequestTokens, CapAttachFeatures, CapAttachReplace, CapAttachResync, CapRuntimeStats,
 		CapEvents, CapSessionActivity, CapSessionStatus, CapDaemonID, CapSessionRestart, CapWorkerHandoff, CapTerminalMemory, CapAttachScrollback, CapAttachSizeOwner,
 		CapAttachField, CapTerminalColors, CapAttachFrames, CapAttachCompose, CapAttachFrameWindow, CapAttachAltRecord, CapKillExpectUID, CapSSHAgent,
-		CapWorkspaceClone}
+		CapWorkspaceClone, CapInitialPrompt}
 }
 
 // AttachCapabilities are the capabilities that apply to an attach stream,

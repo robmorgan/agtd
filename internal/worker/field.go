@@ -34,6 +34,13 @@ type fieldProfile struct {
 	// records is whether the program draws a transcript on the alternate
 	// screen, which the worker records (altrecord.go).
 	records bool
+	// reportsStatus is whether the program reports its status (OSC 7501)
+	// once it is ready for input. The initial prompt waits for its word
+	// rather than the field (prompt.go): Claude Code draws its field a
+	// moment before it handles Enter, and Codex starts with dialogs (trust
+	// this folder, update now) whose first choice the field rules take for
+	// a prompt row.
+	reportsStatus bool
 }
 
 var defaultFieldProfile = fieldProfile{spare: 1}
@@ -41,9 +48,9 @@ var defaultFieldProfile = fieldProfile{spare: 1}
 // fieldProfiles is keyed by the program's reported app (OSC 7501), then by
 // the session's agent name, then by its command's base name.
 var fieldProfiles = map[string]fieldProfile{
-	"claude-code": {spare: 2, records: true},
-	"claude":      {spare: 2, records: true},
-	"codex":       {spare: 1, records: true},
+	"claude-code": {spare: 2, records: true, reportsStatus: true},
+	"claude":      {spare: 2, records: true, reportsStatus: true},
+	"codex":       {spare: 1, records: true, reportsStatus: true},
 	"pi":          {spare: 1, wrapKeepsSpace: true, records: true},
 }
 
@@ -56,6 +63,17 @@ func fieldProfileFor(app, agent, command string) fieldProfile {
 		}
 	}
 	return defaultFieldProfile
+}
+
+// knownFieldProfile reports whether the session's agent, as configured or
+// by its command's base name, is one the field rules were measured on.
+func knownFieldProfile(agent, command string) bool {
+	for _, key := range []string{agent, filepath.Base(command)} {
+		if _, ok := fieldProfiles[key]; ok && key != "" {
+			return true
+		}
+	}
+	return false
 }
 
 const (

@@ -1599,6 +1599,55 @@ func TestLoginShellEndToEnd(t *testing.T) {
 	probe("plain", "probe:[]")
 }
 
+// `agt new --detach --prompt-file` starts a session without attaching,
+// prints its address, and the agent gets the prompt by itself: from a file
+// here, and from standard input on a remote host, whose daemon holds the
+// prompt with no client left.
+func TestNewDetachedWithPromptEndToEnd(t *testing.T) {
+	reader := "\n[agents.reader]\ncommand = \"/bin/sh\"\nargs = [\"-c\", 'stty -echo; echo ready; while IFS= read -r l; do echo \"got:$l\"; done']\n"
+	e := newEnv(t, reader)
+	file := filepath.Join(e.root, "TASK.md")
+	if err := os.WriteFile(file, []byte("fix the flaky test\n\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out := e.mustRun("agt", "new", "--detach", "--agent", "reader", "--prompt-file", file, "task"); out != "task\n" {
+		t.Fatalf("agt new --detach printed %q", out)
+	}
+	eventually(t, "the prompt in the session", func() bool {
+		out, _ := e.run("agt", "history", "task")
+		return strings.Contains(out, "got:fix the flaky test")
+	})
+
+	if out, err := e.run("agt", "new", "-d", "--prompt", "x", "--prompt-file", file, "both"); err == nil || !strings.Contains(out, "not both") {
+		t.Fatalf("--prompt with --prompt-file: %v\n%s", err, out)
+	}
+
+	r := e.remoteEnv("dev", reader)
+	cmd := exec.Command(filepath.Join(binDir, "agt"), "--host", "dev", "new", "-d", "-C", r.work, "--agent", "reader", "--prompt-file", "-", "far")
+	cmd.Env, cmd.Dir = e.environ(), e.work
+	cmd.Stdin = strings.NewReader("over quic")
+	out, err := cmd.CombinedOutput()
+	if err != nil || string(out) != "dev/far\n" {
+		t.Fatalf("remote agt new --detach: %v\n%s", err, out)
+	}
+	eventually(t, "the prompt in the remote session", func() bool {
+		out, _ := e.run("agt", "history", "dev/far")
+		return strings.Contains(out, "got:over quic")
+	})
+}
+
+// eventually waits up to 10s for cond.
+func eventually(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 // exitStatus is the exit status a finished command reported.
 func exitStatus(t *testing.T, err error) int {
 	t.Helper()

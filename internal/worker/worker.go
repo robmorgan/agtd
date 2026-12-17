@@ -141,6 +141,11 @@ type Args struct {
 	// it was started directly. Set by Run; it crosses handoffs, so the
 	// session's end is explained the same way on any image.
 	LaunchShell string
+	// PromptFile names a file holding the session's initial prompt
+	// (prompt.go), written by the daemon. Run reads and removes it before
+	// the session is marked running; it does not cross handoffs (the
+	// prompt does, while it waits).
+	PromptFile string `json:"-"`
 }
 
 type sessionEnded struct {
@@ -291,6 +296,14 @@ func Run(args Args) error {
 		return fail(fmt.Errorf("failed to remove %s: %w", socketPath, err))
 	}
 
+	var prompt []byte
+	if args.PromptFile != "" {
+		prompt, err = readPromptFile(args.PromptFile)
+		if err != nil {
+			return fail(err)
+		}
+	}
+
 	if info, err := os.Stat(args.Cwd); err != nil {
 		return fail(fmt.Errorf("working directory `%s` does not exist", args.Cwd))
 	} else if !info.IsDir() {
@@ -415,6 +428,7 @@ func Run(args Args) error {
 	}
 	state.activity = newActivityTracker(rt.recorder, agentPID, time.Now())
 	state.owner = rt.owner
+	state.holdPrompt(prompt, startedAt)
 	return rt.run(state, nil)
 }
 

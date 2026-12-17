@@ -60,6 +60,25 @@ agt new fix-tests
 
 This creates a session, and starts the agent in an attached PTY.
 
+Hand it the task at the same time, and leave it to run:
+
+```sh
+agt new --detach --prompt-file TASK.md fix-tests    # prints the session's address
+agt new -d -p "bump the dependencies" dep-bump
+```
+
+`--prompt TEXT` or `--prompt-file FILE` (`-` reads standard input) gives the agent its first
+prompt. The file is read on your machine, so it works with `--host` too, and trailing whitespace
+is dropped. The daemon holds the prompt until the agent is ready for input, then submits it once,
+the way `send-input --compose` would. "Ready" means the agent reports it is idle (Claude Code
+and Codex do), or, if it reports no status, its input field is on screen. If the prompt is still
+sitting in the field afterwards, the daemon presses Enter again, up to two more times. It never
+goes in while the agent says it is working or waiting on a dialog, such as a "trust this folder"
+or "update now" prompt, so a session waiting there keeps the prompt until you answer. `agt
+events` records the submission as `prompt_delivered`.
+`--detach` (`-d`) skips the attach and prints the session's address (`devbox/fix-tests` for a
+remote session), so a script can capture it.
+
 List running tasks:
 
 ```sh
@@ -790,6 +809,7 @@ agt new --cwd ~/repo devbox/auth-refactor             # a path on the devbox (ab
 agt --host devbox workspace add mono ~/src/mono       # name a directory on the devbox
 agt --host devbox workspace add api --clone git@github.com:org/api.git   # or clone one there
 agt new -w mono devbox/auth-tests                     # and start sessions in it
+agt new -d -w mono --prompt-file TASK.md devbox/auth-refactor   # start it on a task, then close the laptop
 agt --host devbox ls
 agt attach devbox/auth-refactor
 agt send-input --compose devbox/auth-refactor -- "run the tests"   # a whole prompt, then Enter

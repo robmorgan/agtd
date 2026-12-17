@@ -146,6 +146,12 @@ type handoffState struct {
 	// screen (altrecord.go). Nil from an older image, or when there is
 	// none; an older image ignores it and starts its own.
 	AltRecord *altRecordHandoff
+	// Prompt is the initial prompt still waiting for the program to be
+	// ready (prompt.go), and PromptSince when the first image began
+	// holding it. Nil when there is none; an older image ignores it, and
+	// the prompt is lost.
+	Prompt      []byte    `json:",omitempty"`
+	PromptSince time.Time `json:",omitzero"`
 
 	// Inherited descriptors.
 	PTYFD      int
@@ -297,6 +303,11 @@ func (rt *runtime) tryHandoff(req *handoffRequest, state *ownerState) (err error
 			SSHAgentForwarded: s.agentForwarded,
 			SSHAgentGap:       s.agentGap,
 			AltRecord:         s.altRecordHandoff(),
+		}
+		if s.prompt != nil && s.prompt.sent.IsZero() {
+			// One already sent is the program's now; only its
+			// confirmation is dropped.
+			st.Prompt, st.PromptSince = s.prompt.text, s.prompt.since
 		}
 		if s.activity != nil {
 			s.activity.exportAlertMemory(st.Status)
@@ -617,5 +628,7 @@ func resumeRuntime(st *handoffState) (*runtime, *ownerState, error) {
 	if st.SSHAgentWaitFor != "" {
 		state.agentWaitFor, state.agentWaitUntil = st.SSHAgentWaitFor, time.Now().Add(sizeOwnerGrace)
 	}
+	state.agentName, state.command = st.Args.AgentName, st.Args.Command
+	state.holdPrompt(st.Prompt, st.PromptSince)
 	return rt, state, nil
 }

@@ -300,7 +300,13 @@ func (s *Server) createSession(req *protocol.CreateSession) (*session.CreateResu
 			name = &trimmed
 		}
 	}
+	if len(req.Prompt) > protocol.MaxInitialPrompt {
+		return nil, fmt.Errorf("the initial prompt is %d bytes, more than %d", len(req.Prompt), protocol.MaxInitialPrompt)
+	}
 	if req.Clone != nil {
+		if len(req.Prompt) > 0 {
+			return nil, errors.New("a clone takes no initial prompt")
+		}
 		l, err := s.cloneLaunch(req, name)
 		if err != nil {
 			return nil, err
@@ -406,6 +412,18 @@ func (s *Server) launchSession(req *protocol.CreateSession, l launch) (*session.
 	}
 	if l.loginShell {
 		args = append(args, "--login-shell")
+	}
+	if len(req.Prompt) > 0 {
+		// Passed in a file rather than argv, which would show it to
+		// every user of the machine and limit its size. The worker
+		// reads and removes it as it starts; whatever happens to the
+		// worker, it is gone once the worker is ready or has failed.
+		path := filepath.Join(s.paths.SessionsDir, uid+".prompt")
+		if err := os.WriteFile(path, req.Prompt, 0o600); err != nil {
+			return fail(fmt.Errorf("failed to write the initial prompt: %w", err))
+		}
+		defer os.Remove(path)
+		args = append(args, "--prompt-file", path)
 	}
 	for _, a := range l.args {
 		args = append(args, "--arg", a)
