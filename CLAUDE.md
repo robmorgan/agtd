@@ -449,6 +449,7 @@ agt artifact
 agt send-input
 agt status
 agt events
+agt wait
 agt kill
 agt rm
 agt daemon info | restart | upgrade
@@ -539,6 +540,7 @@ Done:
 - `install.sh`: an idempotent install that downloads the latest release (checked against `SHA256SUMS`) or builds from source for macOS, Debian/Ubuntu and Arch (private Go/Zig toolchains when the ones on PATH are too old; a rerun upgrades a running daemon with a live handoff).
 - Releases: a `v*` tag runs `.github/workflows/release.yml` (`scripts/release-build.sh`): Linux amd64/arm64 linked against glibc 2.28 by `zig cc`, a universal macOS binary signed and notarized, each smoke tested, published with `SHA256SUMS`.
 
+- `agt wait SESSION [--until STATE[,STATE]] [--timeout D] [--json]` (`internal/cli/wait.go`): a client-side wait on the events stream (no protocol change) for scripts; it ends on an awaited state (exit 0) or on one the session cannot leave by itself: blocked (3), error (4), exited or removed (5); a timeout is 124.
 - Audit: pairings, failed pairings, manual authorizations and revocations, and remote connections are host events (empty session id) in `agt events` (`internal/daemon/audit.go`).
 - Local echo: the worker finds the program's input field on its screen (`internal/worker/field.go`, `AttachField`/`Field` under `attach-field`, fixtures from Claude Code, Codex and pi) and `agt attach` draws typing there at once, sending keys as typed (`internal/cli/echo.go`, `[composer]` in config.toml); the design and its next phases are in `docs/designs/smooth-remote-attach.md`. The worker answers the program's default colour queries (OSC 10/11) with the client terminal's colours (`terminal-colors`, `internal/worker/colors.go`), since Codex waits only 250 ms for them.
 - Screen frames (`attach-frames`, `internal/worker/frames.go`, `internal/screen`): a remote attachment gets the screen as acknowledged row frames instead of the raw output (`[attach] mode`), so nothing is dropped or resynced, scrolled rows land in the terminal's own scrollback, and the echo composes over live frames; `agt bench echo --mode` compares frames with raw over a link, `agtd bench sessions --attach-mode` under a flood.

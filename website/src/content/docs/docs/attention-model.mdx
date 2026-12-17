@@ -70,3 +70,28 @@ Every session keeps its newest 500 events. Follow them, or get a desktop notific
 />
 
 `--notify` writes to your terminal, so it pops a notification wherever your terminal supports one: iTerm2, Ghostty, WezTerm and kitty use OSC 9; VTE terminals, foot and urxvt use OSC 777. Inside tmux, `set -g allow-passthrough on`.
+
+## Waiting from a script
+
+`agt wait` blocks until a session gets somewhere, so a script or a bot does not have to poll. Its exit status says how the wait ended.
+
+<Terminal
+	commands={[
+		'agt wait fix-tests --timeout 30m',
+		'agt wait fix-tests --until done,idle',
+		'agt wait devbox/fix-tests --until exited --json',
+	]}
+/>
+
+`--until` takes `working`, `idle`, `blocked`, `done`, `error` or `exited` (default `done`). The wait also ends when the session cannot go on by itself.
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | The session reached a state `--until` named. |
+| 3 | It is blocked on you: a permission prompt, a question. |
+| 4 | The agent reported an error. |
+| 5 | The session ended, or was removed. |
+| 124 | `--timeout` ran out. |
+| 1 | The wait itself failed: no such session, no daemon. |
+
+An agent that does not report its status shows as `working` until it exits.
