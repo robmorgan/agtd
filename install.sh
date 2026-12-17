@@ -365,7 +365,7 @@ upgrade_daemon() {
     return
   fi
   if [[ "${AGTD_NO_UPGRADE:-}" == 1 ]]; then
-    step "Daemon: running; left alone (AGTD_NO_UPGRADE=1). Run \`agt daemon upgrade\` to switch to the new binary."
+    step "Daemon: running; left alone (AGTD_NO_UPGRADE=1). Run \`agt server upgrade\` to switch to the new binary."
     return
   fi
   step "Daemon: running; upgrading it, sessions are handed over live"
@@ -375,7 +375,7 @@ upgrade_daemon() {
   # where claude lives.
   # shellcheck disable=SC2016 # $0 is for the login shell to expand
   if ! "${SHELL:-/bin/sh}" -l -c 'exec "$0" upgrade' "${bindir}/agtd"; then
-    note "the upgrade failed; the old daemon may still be running. Retry with \`agt daemon upgrade\`."
+    note "the upgrade failed; the old daemon may still be running. Retry with \`agt server upgrade\`."
   fi
 }
 
