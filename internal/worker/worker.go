@@ -52,6 +52,9 @@ const (
 	shutdownGrace              = 2 * time.Second
 	firstRequestTimeout        = 30 * time.Second
 	pumpDrainTimeout           = 250 * time.Millisecond
+	// sendInputRecordWait bounds how long a send-input waits for
+	// state.db to show the input before it is answered.
+	sendInputRecordWait = 500 * time.Millisecond
 )
 
 // The terminal the agent runs in is the worker's shadow terminal, whatever
@@ -216,6 +219,7 @@ type runtime struct {
 	// handoffs), for its uptime in stats.
 	startedAt time.Time
 	// recorder writes events and activity to state.db (activity.go).
+	// send-input waits up to sendInputRecordWait for it.
 	recorder *recorder
 	// agent serves the session's SSH agent socket, nil for a session
 	// started without one (sshagent.go). Like listener, it is stopped and
@@ -785,6 +789,13 @@ func (rt *runtime) handleConnection(conn transport.Stream) (keep bool, err error
 			return s.writeInput(data)
 		}); err != nil {
 			return false, fail(err)
+		}
+		if req.SendInput != nil {
+			// Background input is answered once the session's record
+			// shows it (a finished turn's done is gone), so a script's
+			// `agt send-input` then `agt wait` never reads the turn
+			// before. Typing from an attachment does not wait.
+			rt.recorder.written(sendInputRecordWait)
 		}
 		return false, reply(&protocol.Response{InputAccepted: protocol.Empty})
 	case req.ListAttachments != nil:

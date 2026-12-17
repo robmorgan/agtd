@@ -1671,7 +1671,15 @@ func TestWaitEndToEnd(t *testing.T) {
 	}
 
 	// The session ending ends every wait.
+	// Waiting for working would end at once (3) while the session is
+	// still blocked, so let the shell run the report first.
 	e.mustRun("agt", "send-input", "demo", `printf '\033]7501;state=working\033\\'`+"\r")
+	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(e.mustRun("agt", "status", "demo"), "activity: working"); {
+		if time.Now().After(deadline) {
+			t.Fatal("the session did not start working")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 	if out, err := e.run("agt", "wait", "demo", "--until", "working", "--timeout", "15s"); err != nil {
 		t.Fatalf("--until working: %v\n%s", err, out)
 	}

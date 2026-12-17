@@ -194,6 +194,27 @@ func TestRecorderDropsWhenFull(t *testing.T) {
 	r.setActivity(db.Activity{Activity: session.ActivityIdle})
 }
 
+// written returns once what was handed over before it is in state.db, and
+// at once after close.
+func TestRecorderWritten(t *testing.T) {
+	_, h := newRoot(t)
+	r := newRecorder(h.store, h.sessionID, 1)
+	before := len(h.eventsSince(0))
+	for range 5 {
+		r.event(db.NewEvent{Kind: session.EventBell, Summary: "x"})
+	}
+	r.written(10 * time.Second)
+	if n := len(h.eventsSince(0)); n != before+5 {
+		t.Fatalf("%d events written, want %d", n, before+5)
+	}
+	r.close()
+	start := time.Now()
+	r.written(10 * time.Second)
+	if time.Since(start) > time.Second {
+		t.Fatal("written waited on a closed recorder")
+	}
+}
+
 func TestCleanSummaries(t *testing.T) {
 	if got := clean("  a\tb\x1b[31m\nc  "); got != "a b [31m c" {
 		t.Fatalf("got %q", got)

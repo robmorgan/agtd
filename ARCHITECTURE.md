@@ -808,7 +808,13 @@ acknowledged a moment later), since its event is in the stream. The wait ends on
 names (exit 0), and on one the session cannot leave by itself: blocked (3), error (4), exited (5);
 a timeout exits 124. A lost stream is resumed after the last event seen, and the record is read
 again every 30 seconds regardless, which is what notices a session that was removed (its events go
-with it) or recreated under the same name (another UID).
+with it) or recreated under the same name (another UID). It is also read once a second into the
+wait: a worker writes an event and then the activity it brought, so a wait starting between the two
+would otherwise have the event behind its cursor and a record that does not show it yet.
+
+`send-input` is answered only once the session's record shows the input (the worker waits up to
+500 ms for its recorder to write), so a script's `agt send-input` followed by `agt wait --until
+done` does not read the `done` of the turn before. Typing from an attachment does not wait.
 
 ## Creating a Session
 

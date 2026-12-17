@@ -31,8 +31,8 @@ import (
 // exitWait constants), so a script can tell "finished" from "stuck".
 //
 // A lost stream is resumed after the last event seen, like `agt events
-// --follow`. Every waitResync the record is read again anyway, which is
-// what notices a session that was removed (its events go with it) or
+// --follow`. The record is read again a second into the wait and every
+// waitResync after that, which is what notices a session that was removed (its events go with it) or
 // recreated under the same name (another UID).
 
 // Exit statuses of `agt wait`, besides 0 (an awaited state was reached),
@@ -45,8 +45,14 @@ const (
 )
 
 // waitResync is how often a wait reads the session's record again while no
-// event arrives.
-var waitResync = 30 * time.Second
+// event arrives. The first time comes after waitFirstResync: a worker
+// writes an event and then the activity it brought, so a wait that starts
+// between the two has the event behind its cursor and a record that does
+// not show it yet.
+const (
+	waitFirstResync = time.Second
+	waitResync      = 30 * time.Second
+)
 
 // waitStates are the states --until accepts.
 var waitStates = []string{"working", "idle", "blocked", "done", "error", "exited"}
@@ -274,10 +280,12 @@ func (c *client) waitFor(ctx context.Context, id string, until map[string]bool) 
 	uid := rec.UID
 
 	delay := time.Duration(0)
+	resyncAfter := waitFirstResync
 	for !waitEnds(until, res.state) {
 		// Follow events until one ends the wait, one says the record
 		// changed in a way worth reading, or it is time to read it anyway.
-		sctx, cancel := context.WithTimeout(ctx, waitResync)
+		sctx, cancel := context.WithTimeout(ctx, resyncAfter)
+		resyncAfter = waitResync
 		ended := false
 		streamErr := c.streamEventsCtx(sctx, cursor, &id, func(ev session.Event) error {
 			cursor = ev.ID

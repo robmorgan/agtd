@@ -414,6 +414,10 @@ func foregroundPGID(ptmx *os.File) int {
 //
 // Ownership: run is the only writer; close flushes what is pending, ends
 // it, and makes later calls no-ops. Safe for concurrent use.
+//
+// written lets a caller off the owner goroutine wait, with a bound, until
+// what was handed over so far is in state.db (send-input does, so the
+// session's record already shows the input when the request is answered).
 type recorder struct {
 	db        *db.Database
 	sessionID string
@@ -424,6 +428,9 @@ type recorder struct {
 	activity *db.Activity
 	dropped  int
 	closed   bool
+	// waiters are closed by run once what was pending when each was added
+	// has been written. One per send-input request in flight.
+	waiters []chan struct{}
 
 	wake chan struct{} // capacity 1
 	done chan struct{}
@@ -470,6 +477,28 @@ func (r *recorder) setActivity(a db.Activity) {
 	r.signal()
 }
 
+// written waits until everything handed to the recorder before the call is
+// in state.db, for at most timeout (a locked database must not hold up the
+// caller for long). It returns at once after close.
+func (r *recorder) written(timeout time.Duration) {
+	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
+		return
+	}
+	done := make(chan struct{})
+	r.waiters = append(r.waiters, done)
+	r.signal()
+	r.mu.Unlock()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-r.done:
+	case <-timer.C:
+	}
+}
+
 // close writes what is pending and stops the writer.
 func (r *recorder) close() {
 	r.mu.Lock()
@@ -484,7 +513,8 @@ func (r *recorder) run() {
 	for range r.wake {
 		r.mu.Lock()
 		events, activity, dropped, closed := r.events, r.activity, r.dropped, r.closed
-		r.events, r.activity, r.dropped = nil, nil, 0
+		waiters := r.waiters
+		r.events, r.activity, r.dropped, r.waiters = nil, nil, 0, nil
 		r.mu.Unlock()
 		if dropped > 0 {
 			fmt.Fprintf(os.Stderr, "session worker: dropped %d events while the database was busy\n", dropped)
@@ -498,6 +528,9 @@ func (r *recorder) run() {
 			if err := r.db.SetActivity(r.sessionID, r.workerPID, *activity); err != nil {
 				fmt.Fprintf(os.Stderr, "session worker: recording activity: %v\n", err)
 			}
+		}
+		for _, w := range waiters {
+			close(w)
 		}
 		if closed {
 			return
