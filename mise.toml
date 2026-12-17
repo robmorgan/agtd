@@ -1,0 +1,5 @@
+# The toolchains agtd builds with (`mise install`). They match
+# scripts/linux-test.Dockerfile: go.mod needs Go 1.26, libghostty-vt Zig 0.17.
+[tools]
+go = "1.26"
+zig = "0.17.0"

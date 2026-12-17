@@ -1647,3 +1647,109 @@ func eventually(t *testing.T, what string, cond func() bool) {
 		time.Sleep(50 * time.Millisecond)
 	}
 }
+
+// exitStatus is the exit status a finished command reported.
+func exitStatus(t *testing.T, err error) int {
+	t.Helper()
+	if err == nil {
+		return 0
+	}
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		t.Fatalf("command did not run: %v", err)
+	}
+	return exit.ExitCode()
+}
+
+// `agt wait` blocks until the session reaches the awaited state, and its
+// exit status tells an awaited state (0) from blocked (3), a session that
+// ended (5), a timeout (124) and a wait that could not start (1, 2).
+func TestWaitEndToEnd(t *testing.T) {
+	e := newEnv(t, "")
+	e.startAndDetach("demo")
+
+	type result struct {
+		out string
+		err error
+	}
+	background := func(args ...string) <-chan result {
+		done := make(chan result, 1)
+		go func() {
+			out, err := e.run("agt", args...)
+			done <- result{out, err}
+		}()
+		return done
+	}
+	finish := func(done <-chan result) result {
+		t.Helper()
+		select {
+		case r := <-done:
+			return r
+		case <-time.After(20 * time.Second):
+			t.Fatal("agt wait did not return")
+			return result{}
+		}
+	}
+
+	// A shell reports nothing, so it is working, and stays so.
+	out, err := e.run("agt", "wait", "demo", "--timeout", "500ms")
+	if code := exitStatus(t, err); code != 124 || !strings.Contains(out, "working") || !strings.Contains(out, "timed out after 500ms") {
+		t.Fatalf("timeout: status %d\n%s", code, out)
+	}
+
+	// The program's report ends the wait.
+	waiting := background("wait", "demo", "--until", "done", "--json", "--timeout", "15s")
+	time.Sleep(300 * time.Millisecond)
+	e.mustRun("agt", "send-input", "demo", `printf '\033]7501;state=done:msg=RGVwbG95ZWQ=\033\\'`+"\r")
+	r := finish(waiting)
+	if code := exitStatus(t, r.err); code != 0 || !strings.Contains(r.out, `"state":"done"`) ||
+		!strings.Contains(r.out, `"reached":true`) || !strings.Contains(r.out, "Deployed") {
+		t.Fatalf("done: status %d\n%s", code, r.out)
+	}
+
+	// Blocked ends a wait for done with a status of its own, and is a
+	// state that can be awaited.
+	e.mustRun("agt", "send-input", "demo",
+		`printf '\033]7501;state=blocked:kind=permission:msg=RGVwbG95Pw==\033\\'`+"\r")
+	out, err = e.run("agt", "wait", "demo", "--timeout", "15s")
+	if code := exitStatus(t, err); code != 3 || !strings.Contains(out, "blocked  permission: Deploy?") || !strings.Contains(out, "demo is blocked, not done") {
+		t.Fatalf("blocked: status %d\n%s", code, out)
+	}
+	if out, err := e.run("agt", "wait", "demo", "--until", "done,blocked"); err != nil {
+		t.Fatalf("--until done,blocked: %v\n%s", err, out)
+	}
+
+	// The session ending ends every wait.
+	// Waiting for working would end at once (3) while the session is
+	// still blocked, so let the shell run the report first.
+	e.mustRun("agt", "send-input", "demo", `printf '\033]7501;state=working\033\\'`+"\r")
+	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(e.mustRun("agt", "status", "demo"), "activity: working"); {
+		if time.Now().After(deadline) {
+			t.Fatal("the session did not start working")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if out, err := e.run("agt", "wait", "demo", "--until", "working", "--timeout", "15s"); err != nil {
+		t.Fatalf("--until working: %v\n%s", err, out)
+	}
+	waiting = background("wait", "demo", "--timeout", "15s")
+	time.Sleep(300 * time.Millisecond)
+	e.mustRun("agt", "kill", "demo")
+	r = finish(waiting)
+	if code := exitStatus(t, r.err); code != 5 || !strings.Contains(r.out, "exited") {
+		t.Fatalf("killed: status %d\n%s", code, r.out)
+	}
+	if out, err := e.run("agt", "wait", "demo", "--until", "exited"); err != nil || !strings.HasPrefix(out, "exited") {
+		t.Fatalf("--until exited: %v\n%s", err, out)
+	}
+
+	// A wait that cannot start.
+	out, err = e.run("agt", "wait", "nope")
+	if code := exitStatus(t, err); code != 1 || !strings.Contains(out, "not found") {
+		t.Fatalf("unknown session: status %d\n%s", code, out)
+	}
+	_, err = e.run("agt", "wait", "demo", "--until", "finished")
+	if code := exitStatus(t, err); code != 2 {
+		t.Fatalf("bad --until: status %d", code)
+	}
+}

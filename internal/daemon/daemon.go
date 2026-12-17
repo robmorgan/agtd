@@ -203,7 +203,7 @@ func (s *Server) Serve(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("failed to bind agtd socket: %w", err)
 	}
-	// The pid file is informational (agt daemon info); the lock, not the
+	// The pid file is informational (agt server info); the lock, not the
 	// pid file, decides whether a daemon is running.
 	pid := strconv.Itoa(os.Getpid())
 	if err := os.WriteFile(s.paths.PIDFile, []byte(pid), 0o600); err != nil {

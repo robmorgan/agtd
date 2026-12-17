@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -86,7 +87,7 @@ func (c *client) runEvents(id string, opts eventsOptions, h *eventHandler) error
 		return err
 	}
 	if !protocol.HasCapability(w.Capabilities, protocol.CapEvents) {
-		return errors.New("this agtd does not record events; upgrade it (`agt daemon upgrade`)")
+		return errors.New("this agtd does not record events; upgrade it (`agt server upgrade`)")
 	}
 	var sessionID *string
 	if id != "" {
@@ -252,23 +253,31 @@ func isStreamEnd(err error) bool {
 // streamEvents subscribes after cursor and hands each event to fn until
 // the stream ends. A clean end returns nil.
 func (c *client) streamEvents(cursor uint64, sessionID *string, fn func(session.Event) error) error {
-	ctx, cancel := context.WithTimeout(context.Background(), c.controlTimeout()+c.requestTimeout())
-	s, err := c.open(ctx)
+	return c.streamEventsCtx(context.Background(), cursor, sessionID, fn)
+}
+
+// streamEventsCtx is streamEvents until ctx ends: its end cuts the stream
+// through a deadline, which unblocks a read on either transport, and is
+// the error returned.
+func (c *client) streamEventsCtx(ctx context.Context, cursor uint64, sessionID *string, fn func(session.Event) error) error {
+	octx, cancel := context.WithTimeout(ctx, c.controlTimeout()+c.requestTimeout())
+	s, err := c.open(octx)
 	cancel()
 	if err != nil {
-		return err
+		return cmp.Or(ctx.Err(), err)
 	}
 	defer s.Close()
+	defer context.AfterFunc(ctx, func() { s.SetDeadline(time.Now()) })()
 	after := cursor
 	if err := protocol.WriteRequest(s, &protocol.Request{SubscribeEvents: &protocol.SubscribeEvents{AfterID: &after, SessionID: sessionID}}); err != nil {
-		return err
+		return cmp.Or(ctx.Err(), err)
 	}
 	r := bufio.NewReader(s)
 	for {
 		resp, err := protocol.ReadResponse(r)
 		switch {
 		case err != nil:
-			return err
+			return cmp.Or(ctx.Err(), err)
 		case resp == nil:
 			return nil
 		case resp.Error != nil:

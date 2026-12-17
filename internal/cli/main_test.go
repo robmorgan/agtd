@@ -54,10 +54,12 @@ func TestCommandsParse(t *testing.T) {
 		{[]string{"sessions"}, "agt list", nil, nil},
 		{[]string{"workspace", "add", "mono", "~/src"}, "agt workspace add", []string{"mono", "~/src"}, nil},
 		{[]string{"workspace", "ls"}, "agt workspace list", nil, nil},
-		{[]string{"daemon", "restart"}, "agt daemon restart", nil, nil},
-		{[]string{"daemon", "stats"}, "agt daemon stats", nil, nil},
+		{[]string{"daemon", "restart"}, "agt server restart", nil, nil},
+		{[]string{"daemon", "stats"}, "agt server stats", nil, nil},
 		{[]string{"status", "--stats", "demo"}, "agt status", []string{"demo"}, map[string]string{"stats": "true"}},
-		{[]string{"daemon", "upgrade"}, "agt daemon upgrade", nil, nil},
+		{[]string{"daemon", "upgrade"}, "agt server upgrade", nil, nil},
+		{[]string{"server", "info"}, "agt server info", nil, nil},
+		{[]string{"server", "install", "ssh://me@devbox:2222", "--name", "dev", "--listen", "100.64.0.5", "--yes"}, "agt server install", []string{"ssh://me@devbox:2222"}, map[string]string{"name": "dev", "listen": "100.64.0.5", "yes": "true"}},
 		{[]string{"host", "add", "dev", "10.0.0.1:7433", "--fingerprint", "SHA256:x"}, "agt host add", []string{"dev", "10.0.0.1:7433"}, map[string]string{"fingerprint": "SHA256:x"}},
 		{[]string{"--host", "dev", "ls"}, "agt list", nil, map[string]string{"host": "dev"}},
 		{[]string{"-H", "dev", "ls"}, "agt list", nil, map[string]string{"host": "dev"}},
@@ -70,6 +72,9 @@ func TestCommandsParse(t *testing.T) {
 		{[]string{"events"}, "agt events", nil, map[string]string{"follow": "false", "lines": "20"}},
 		{[]string{"events", "dev/demo", "-f", "--json", "--notify", "--level", "action", "--exec", "echo hi", "-n", "5", "--after", "42"},
 			"agt events", []string{"dev/demo"}, map[string]string{"follow": "true", "json": "true", "notify": "true", "level": "action", "exec": "echo hi", "lines": "5"}},
+		{[]string{"wait", "demo"}, "agt wait", []string{"demo"}, map[string]string{"until": "done", "timeout": "0s"}},
+		{[]string{"wait", "dev/demo", "--until", "done,idle", "--timeout", "30m", "--json"}, "agt wait", []string{"dev/demo"},
+			map[string]string{"until": "done,idle", "timeout": "30m0s", "json": "true"}},
 	} {
 		cmd, pos := parse(t, tc.args...)
 		if cmd.CommandPath() != tc.path || strings.Join(pos, " ") != strings.Join(tc.pos, " ") {
@@ -128,11 +133,14 @@ func TestHelp(t *testing.T) {
 	if strings.Contains(help, "\n  runtime") || strings.Contains(help, "\n  sessions") {
 		t.Errorf("root help shows hidden commands:\n%s", help)
 	}
-	daemon, _ := parse(t, "daemon")
+	if !strings.Contains(help, "\n  server ") || strings.Contains(help, "\n  daemon ") {
+		t.Errorf("root help should list server, not its old name daemon:\n%s", help)
+	}
+	server, _ := parse(t, "daemon")
 	var b bytes.Buffer
-	writeHelp(&b, daemon)
-	if strings.Contains(b.String(), "agtd - agent multiplexer") || !strings.Contains(b.String(), "agt daemon") {
-		t.Errorf("daemon help:\n%s", b.String())
+	writeHelp(&b, server)
+	if strings.Contains(b.String(), "agtd - agent multiplexer") || !strings.Contains(b.String(), "agt server") || !strings.Contains(b.String(), "install") {
+		t.Errorf("server help:\n%s", b.String())
 	}
 }
 

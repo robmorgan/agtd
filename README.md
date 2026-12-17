@@ -145,7 +145,7 @@ its scrollback; or the daemon and every running session at once:
 
 ```sh
 agt status --stats fix-tests
-agt daemon stats
+agt server stats
 ```
 
 Stop a task:
@@ -256,6 +256,45 @@ terminals, foot and urxvt use OSC 777; inside tmux, `set -g allow-passthrough on
 command for each event with `AGTD_EVENT_ID`, `_HOST`, `_SESSION`, `_KIND`, `_ATTENTION`,
 `_SUMMARY` and `_TIME` set (`_SESSION` is empty for a host event). Following reconnects by itself (after a daemon restart, or a lost
 connection to a remote host) and resumes after the last event it printed.
+
+### Waiting for a session
+
+A script or a bot that hands an agent work does not have to poll: `agt wait` blocks until the
+session gets somewhere, and its exit status says where.
+
+```sh
+agt wait fix-tests --timeout 30m         # until the agent reports it is done
+agt wait fix-tests --until done,idle     # any of several states
+agt wait devbox/fix-tests --until exited --json
+```
+
+`--until` takes `working`, `idle`, `blocked`, `done`, `error` or `exited` (default `done`): the
+agent's own status reports, so an agent that does not report shows as `working` until it exits.
+The wait also ends when the session cannot go on by itself, whatever was asked for:
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | the session reached a state `--until` named |
+| 3 | it is blocked on you (a permission prompt, a question) |
+| 4 | the agent reported an error |
+| 5 | the session ended, or was removed |
+| 124 | `--timeout` ran out |
+| 1, 2 | the wait itself failed (no such session, no daemon), or bad usage |
+
+It prints the state, with the agent's message when it gave one (`done  Tests pass`), or one JSON
+object with `--json` (`state`, `reached`, `timed_out`, `message`, `exit_code`). It follows the
+session's events rather than sampling its status, so a state the session passed through counts even
+if it has moved on, and a daemon restart or a lost connection to a remote host is waited out.
+
+```sh
+agt send-input fix-tests --compose "run the tests and fix what fails"
+agt wait fix-tests --timeout 30m
+case $? in
+  0) agt diff fix-tests ;;
+  3) echo "fix-tests needs an answer" ;;
+  124) echo "still working after 30 minutes" ;;
+esac
+```
 
 ### Making agents ask out loud
 
@@ -381,7 +420,7 @@ at any time:
 - On Linux with systemd it installs and enables a user unit (`~/.config/systemd/user/agtd.service`)
   and turns on lingering, so the daemon starts at boot without anyone logging in, and a rebooted
   devbox takes remote connections again. The unit only starts the daemon, from your login shell
-  (sessions start through your login shell too, rc files included); `agt daemon restart` and `upgrade` still manage it, and stopping the
+  (sessions start through your login shell too, rc files included); `agt server restart` and `upgrade` still manage it, and stopping the
   unit never stops the daemon or a session. A daemon that crashes is not restarted by systemd. If
   lingering cannot be turned on, the unit is left disabled.
   `AGTD_NO_SERVICE=1` skips this.
@@ -656,6 +695,29 @@ on, then Enter as its keyboard mode wants it), for scripts and `agt events --exe
 over a LAN, Tailscale or WireGuard, without any hosted service. Both sides authenticate with pinned
 keys, like SSH host keys and `authorized_keys`.
 
+The daemon, `agtd`, is also called the **agt server**: one runs on every machine agents work on.
+`agt server info | stats | restart | upgrade` manage this machine's (`agt daemon ...` still works).
+
+**The quick way**: from the laptop, install the agt server on a machine you can reach over SSH,
+turn on its remote access, and pair the laptop with it, in one command:
+
+```sh
+agt server install ssh://me@devbox
+agt server install ssh://me@203.0.113.7:2222 --name devbox --yes
+agt --host devbox ls
+```
+
+It logs in with your own `ssh` (its config, keys and agent; one login for every step), runs
+`install.sh` there as that user (it may use `sudo` for packages and lingering, and asks for a
+password on your terminal if it needs one), runs `agtd remote enable` (a Tailscale address when
+there is one; otherwise it asks, unless `--yes`; `--listen ADDRESS` picks one) and then
+`agtd remote pair`, reading the code and pairing for you. The host is named after the SSH address,
+or the machine's hostname for an IP (`--name` to choose). The laptop dials the address the server
+listens on, or the SSH host for a server listening on every interface; `--address` overrides it.
+Run it again to upgrade the server: sessions are handed over live, and remote access and the
+pairing stay as they are. `--release VERSION` installs a given release, `--no-pair` only installs.
+The steps below are what it does, for doing them by hand.
+
 **On the devbox**, remote access is off by default. Turn it on:
 
 ```sh
@@ -680,7 +742,7 @@ agtd remote disable
 ```
 
 If the address does not exist yet when the daemon starts (say, Tailscale is still coming up at
-boot), the daemon keeps retrying every few seconds. `agtd remote status` and `agt daemon info`
+boot), the daemon keeps retrying every few seconds. `agtd remote status` and `agt server info`
 show why it is not listening.
 
 **Pair the laptop** with a short code, so neither machine's key has to be copied. On the
@@ -820,7 +882,7 @@ agtd remote revoke SHA256:...
 
 An authorized client has the same access as you have locally, except that only the devbox itself
 can stop its daemon. Authorizing takes effect immediately; revoking a key also disconnects that
-client within a few seconds, ending any attachment it has open. `agt daemon info` works remotely; `restart` and `upgrade` only
+client within a few seconds, ending any attachment it has open. `agt server info` works remotely; `restart` and `upgrade` only
 manage the local daemon.
 
 Troubleshooting:
@@ -915,13 +977,13 @@ removes the host; it only touches droplets tagged `agtd`.
 Try restarting the daemon:
 
 ```sh
-agt daemon info
-agt daemon restart
-agt daemon upgrade
+agt server info
+agt server restart
+agt server upgrade
 ```
 
-`agt daemon restart` is safe while sessions run: they keep running and reattach to the new
-daemon. `agt daemon upgrade` (or `agtd upgrade`, run as the new binary) is too: it replaces the
+`agt server restart` is safe while sessions run: they keep running and reattach to the new
+daemon. `agt server upgrade` (or `agtd upgrade`, run as the new binary) is too: it replaces the
 daemon, then hands each running session's worker over to the new binary without stopping the agent
 (a live handoff), and lists what happened to each session:
 
@@ -941,7 +1003,7 @@ installed next to `agt`. Set `AGTD_BIN` to use a different daemon binary, for ex
 build:
 
 ```sh
-AGTD_BIN=$PWD/bin/agtd agt daemon restart
+AGTD_BIN=$PWD/bin/agtd agt server restart
 ```
 
 ## Status And Limitations

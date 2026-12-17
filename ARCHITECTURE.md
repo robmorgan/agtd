@@ -56,7 +56,7 @@ attachment; the agent keeps running and any later connection can reattach.
 
 The daemon is disposable too. Each worker runs in its own process session, so stopping, crashing,
 or restarting the daemon does not touch running sessions. A new daemon finds them again through
-`state.db` and the per-session sockets. `agt daemon restart` is therefore always safe.
+`state.db` and the per-session sockets. `agt server restart` is therefore always safe.
 
 A session counts as live only if its worker accepts a connection on its socket. Pids recorded in
 `state.db` are never trusted on their own: after a crash or reboot they may belong to unrelated
@@ -142,8 +142,8 @@ safe:
   refused by `MarkRunning`, stops its agent and exits).
 * A daemon supervises only the workers it spawned. A worker that crashes under a later daemon is
   found by probing its socket, so its session becomes `unknown_recovered` rather than `failed`.
-* `agt daemon restart` stops the daemon even with sessions running. A plain shutdown request is
-  refused while sessions run. `agt daemon upgrade` replaces the daemon and then hands each running
+* `agt server restart` stops the daemon even with sessions running. A plain shutdown request is
+  refused while sessions run. `agt server upgrade` replaces the daemon and then hands each running
   worker over to the new binary (see "Live Handoff").
 * A worker that claims its session (`MarkRunning`) while a starting daemon reconciles keeps it:
   reconciliation fails only rows still `creating`, so a session is never recorded failed while its
@@ -160,12 +160,12 @@ state, attention); the live PTY, agent process and terminal state live in the se
 
 | Event | Survives | Lost | Reconciled by |
 |---|---|---|---|
-| Daemon restart (`agt daemon restart`, SIGTERM) | Every session: workers, agents, PTYs, terminal state, metadata | Open connections: attachments and control streams end (CLIs reattach and repaint), and a one-shot request in flight fails (the CLI never resends one it wrote) | The new daemon reads `state.db`; running sessions whose socket answers stay running |
+| Daemon restart (`agt server restart`, SIGTERM) | Every session: workers, agents, PTYs, terminal state, metadata | Open connections: attachments and control streams end (CLIs reattach and repaint), and a one-shot request in flight fails (the CLI never resends one it wrote) | The new daemon reads `state.db`; running sessions whose socket answers stay running |
 | Daemon crash (SIGKILL, panic, OOM) | Same as a restart | Same as a restart, plus supervision of the workers it spawned: a worker that dies later is found by a socket probe (`unknown_recovered`) rather than reaped (`failed`) | The kernel releases the lock; the next daemon removes the stale socket and reconciles as above. A session it was creating is either never inserted, `failed` ("agtd stopped while the session was starting", and its worker, refused by `MarkRunning`, kills its agent and exits), or `running` if the worker got there first |
 | Worker crash (SIGKILL) | Metadata | The session: its PTY is hung up, so the kernel sends the agent SIGHUP; terminal history not yet written to `logs/` (it is written when a session ends) | Recorded `failed` by the daemon that spawned the worker, or `unknown_recovered` when a probe finds its socket refusing. An agent that ignores SIGHUP survives, orphaned, with a dead terminal: agtd does not signal recorded pids, which may have been reused |
 | Agent exits or crashes | Metadata, history (written to `logs/`) | The live session | The worker records `exited` (exit 0, or a kill) or `failed` with the reason, and sends `SessionEnded` to attached clients |
 | Machine reboot | Metadata, history of ended sessions, keys, config | Every live session (processes and PTYs), and the unsaved history of those sessions | Sessions recorded running are `unknown_recovered` once the next daemon finds their sockets refusing or gone. On Linux, `install.sh`'s systemd user unit (with lingering) starts that daemon at boot, so remote clients can reconnect without a login; elsewhere the next `agt` command starts it |
-| Upgrade with live handoff (`agt daemon upgrade`, `agtd upgrade`) | Everything a daemon restart keeps, and the worker itself moves to the new binary: same pid, same agent (still its child), same PTY, socket path, exact terminal state, attach numbering; queued input reaches the agent first, and output written during the handoff waits in the PTY | Attachments end with `SessionRestarting` (clients that do not know it are detached instead); a connection arriving during the exec just waits for the new image | The new image restores the state and touches the session's row (`MarkResumed`); nothing else changes in `state.db` |
+| Upgrade with live handoff (`agt server upgrade`, `agtd upgrade`) | Everything a daemon restart keeps, and the worker itself moves to the new binary: same pid, same agent (still its child), same PTY, socket path, exact terminal state, attach numbering; queued input reaches the agent first, and output written during the handoff waits in the PTY | Attachments end with `SessionRestarting` (clients that do not know it are detached instead); a connection arriving during the exec just waits for the new image | The new image restores the state and touches the session's row (`MarkResumed`); nothing else changes in `state.db` |
 | Upgrade without handoff (the handoff was refused or failed before the exec) | The session, unchanged, on its previous binary | Attachments, if the failure came after clients were told to restart (they reattach to the same worker) | Nothing to reconcile; `agtd upgrade` names the session and the reason |
 | New image dies after the exec | Metadata | The session, as for a worker crash | As for a worker crash; `agtd upgrade` reports the session as lost |
 
@@ -374,6 +374,19 @@ previous setting is restored. A daemon whose listen address cannot be bound, or 
 stops, keeps local service and binds again every 5 seconds until shutdown, reporting the reason in
 its management status.
 
+`agt server install ssh://[USER@]HOST[:PORT]` (`internal/cli/server.go`) does all of this from
+the client, through the system `ssh` rather than an SSH library, so the user's config, keys, agent
+and `known_hosts` apply and the CLI stays pure Go. One ControlMaster connection (its socket in a
+fresh temporary directory, closed at the end) carries every step: install.sh, `agtd remote
+status`, `agtd remote enable` when nothing listens yet, and `agtd remote pair`. Remote commands run
+under `sh -c` and then the account's login shell, so a fish or zsh account works and a daemon
+started there gets the login `PATH`. The pairing command gets a forced tty (`ssh -tt`): its window
+belongs to its stream, and if anything fails locally, ssh going away hangs it up and closes the
+window at once instead of leaving it open for 5 minutes. The CLI reads the code and the advertised
+address from the command's output (the same text a person would copy) and pairs over QUIC as
+`agt host add --code` does; a server listening on every interface is dialled at the SSH host. The
+daemon is called the agt server in user-facing text; the binary and the code keep `agtd`/`daemon`.
+
 A client that disappears without closing (a laptop lid, a lost network) is noticed once the daemon
 has heard nothing from it for 15 seconds (`transport.DeadPeerTimeout`); until then its attachment
 is still listed. Closing the connection ends its attachments; the session is unaffected. QUIC uses
@@ -464,11 +477,11 @@ input makes a decoder panic or allocate without bound, and that whatever decodes
 same value.
 
 A second, deliberately tiny daemon management protocol (framed at header version 0, JSON payloads)
-carries daemon status and shutdown for `agt daemon info`, `restart` and `upgrade`, so those keep
+carries daemon status and shutdown for `agt server info`, `restart` and `upgrade`, so those keep
 working even when the CLI and daemon speak different versions of the main protocol. Its status
 includes connection-level metrics: the streams the daemon is serving, and for each open QUIC
 connection the client key, remote address, stream counts, QUIC's smoothed RTT, bytes sent and
-received, and packets lost (`agt daemon info`, `agtd remote status`).
+received, and packets lost (`agt server info`, `agtd remote status`).
 
 ### Streams and their roles
 
@@ -789,6 +802,22 @@ with the event in `AGTD_EVENT_*` variables: these are the task-level notificatio
 the same against a remote host. `agt ls`, `agt status`, the inbox and the Ctrl-Y overlay show
 attention and activity, and order live sessions needing action first.
 
+`agt wait SESSION --until STATE[,STATE] [--timeout D]` (`internal/cli/wait.go`) is the same stream
+used to block a script until a session gets somewhere, with no request of its own: it reads the
+newest event id, then the session's record, then follows the session's events after that id. A
+state the session passed through counts even if it has moved on (a `done` that an attach
+acknowledged a moment later), since its event is in the stream. The wait ends on a state `--until`
+names (exit 0), and on one the session cannot leave by itself: blocked (3), error (4), exited (5);
+a timeout exits 124. A lost stream is resumed after the last event seen, and the record is read
+again every 30 seconds regardless, which is what notices a session that was removed (its events go
+with it) or recreated under the same name (another UID). It is also read once a second into the
+wait: a worker writes an event and then the activity it brought, so a wait starting between the two
+would otherwise have the event behind its cursor and a record that does not show it yet.
+
+`send-input` is answered only once the session's record shows the input (the worker waits up to
+500 ms for its recorder to write), so a script's `agt send-input` followed by `agt wait --until
+done` does not read the `done` of the turn before. Typing from an attachment does not wait.
+
 ## Creating a Session
 
 When you create a session (`agt new [--cwd DIR] [NAME]`), the daemon:
@@ -1010,7 +1039,7 @@ its process from the OS (resident and private memory, CPU time, threads, open fi
 runtime (goroutines, heap, memory held from the OS), the agent's top process, and its terminal and
 fan-out (size, scrollback rows, PTY bytes and reads, chunks dropped for lagging clients). Asked
 to, it also formats a reattach snapshot and replays it into a fresh terminal, timing both. The
-daemon answers `GetDaemonStats` for its own process. `agt status --stats` and `agt daemon
+daemon answers `GetDaemonStats` for its own process. `agt status --stats` and `agt server
 stats` show them, and `agtd bench sessions` uses them to measure sessions at scale
 (BENCHMARKS.md, "Sessions at scale").
 
@@ -1019,7 +1048,7 @@ Private memory is reported beside RSS because RSS counts the pages every worker 
 RSS over many sessions overstates their cost. libghostty's memory is outside the Go runtime; the
 worker reports what its terminal holds as libghostty counts it (`Terminal.MemoryUsage`: pages,
 resident bytes, and how many pages are compressed) to clients that negotiated `terminal-memory`,
-shown by `agt status --stats` and in `agt daemon stats`' TERMINAL column. A new terminal holds
+shown by `agt status --stats` and in `agt server stats`' TERMINAL column. A new terminal holds
 about 25 KB (`BenchmarkTerminalMemory`), a full scrollback about 9.4 MiB.
 
 Quiet scrollback is compressed. On the worker's one-second tick, once no output has arrived for
